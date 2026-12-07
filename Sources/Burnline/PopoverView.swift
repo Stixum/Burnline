@@ -478,23 +478,24 @@ struct PopoverView: View {
             // and it pushed both itself and "Live · 5m ago" into truncation.
             // A refresh arrow beside a timestamp is the conventional form and
             // costs ~16pt.
+            // ⚠️ The same accent arrow while polling, turning: never a
+            // `ProgressView` (it ignores the tint) and never `.disabled` (that
+            // dims the glyph). Both together drew a 2.19:1 grey "sparkle"
+            // (2026-12-07). A click mid-poll is refused by `pollNow`'s own
+            // `isPolling` guard. `theRefreshGlyphIsNeverASpinnerOrDimmedWhilePolling`.
             Button {
                 Task { await store.pollNow() }
             } label: {
-                if store.isPolling {
-                    ProgressView().controlSize(.small).scaleEffect(0.7)
-                        .frame(width: 12, height: 12)
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
-                }
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .semibold))
+                    .turning(store.isPolling)
             }
             .buttonStyle(.plain)
-            .disabled(store.isPolling)
             .foregroundStyle(Theme.accent)
             // A glyph button has no text to derive an accessible name from, so
             // the name is stated. The History button beside it already does.
             .accessibilityLabel("Refresh now")
+            .accessibilityValue(store.isPolling ? "Refreshing" : "")
             .help("Refresh now: runs /usage in a brief Claude Code session. "
                   + "No message quota; about half a minute.")
         }
@@ -545,5 +546,18 @@ struct PopoverView: View {
         calibrationInput = ""
         calibrationProblem = nil
         isCalibrating = false
+    }
+}
+
+private extension View {
+    /// Turns the refresh arrow while a poll runs. macOS 14 has no rotate
+    /// effect, so there the arrow stays still: still accent, still readable.
+    @ViewBuilder
+    func turning(_ isActive: Bool) -> some View {
+        if #available(macOS 15.0, *) {
+            self.symbolEffect(.rotate, options: .repeating, isActive: isActive)
+        } else {
+            self
+        }
     }
 }

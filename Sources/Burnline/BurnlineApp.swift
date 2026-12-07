@@ -21,6 +21,11 @@ struct BurnlineApp: App {
             MenuBarLabel(store: store)
         }
         .menuBarExtraStyle(.window)
+        // 🔴 Without this the window grows with the content and never shrinks
+        // back (macOS 27): 1.9 sat at 300 × 349 around 300 × 300 of content,
+        // the gap drawn as light glass. `.windowBackground()` does not paint
+        // this window. `theMenuBarPopoverWindowFollowsItsContentSize`.
+        .windowResizability(.contentSize)
 
         // An explicit Window, not a Settings scene: SettingsLink silently does
         // nothing in an LSUIElement app. See SettingsWindow.open.
