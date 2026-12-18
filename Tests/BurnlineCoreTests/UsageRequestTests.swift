@@ -107,6 +107,17 @@ private let oneLine = answered.replacingOccurrences(of: "\n", with: "")
     #expect(scanner.feed(whole.dropFirst(cut)) == .limits)
 }
 
+/// A pipe can hand over a line in any number of pieces: every piece before
+/// the newline is kept, not only the last one.
+@Test func anAnswerFedOneByteAtATimeIsReadOnItsLastByte() {
+    var scanner = UsageRequest.Scanner()
+    let whole = bytes(oneLine + "\n")
+    for index in whole.indices.dropLast() {
+        #expect(scanner.feed(whole[index...index]) == nil)
+    }
+    #expect(scanner.feed(whole.suffix(1)) == .limits)
+}
+
 @Test func hookLinesBeforeTheAnswerAreSkippedAndTheFirstAnswerWins() {
     var scanner = UsageRequest.Scanner()
     let hooks = #"{"type":"system","subtype":"hook_started"}"# + "\n"
