@@ -186,6 +186,10 @@ public struct Snapshot: Equatable, Sendable {
     /// anything. See `WindowStartCheck`.
     public let windowStartCheck: WindowStartCheck
 
+    /// The "By app" row, when Anthropic split this window's use across two
+    /// or more apps. See `SurfaceShares`.
+    public let surfaceShares: SurfaceShares?
+
     /// `seven_day_breakdown.window_started_at` against the 168-hour rule.
     ///
     /// Read for one window only: the one whose reset it was reported beside.
@@ -216,7 +220,8 @@ public struct Snapshot: Equatable, Sendable {
                 authBlock: AuthBlock? = nil,
                 extraUsage: ExtraUsageRow? = nil,
                 planCredit: PlanCredit? = nil,
-                windowStartCheck: WindowStartCheck = .notReported) {
+                windowStartCheck: WindowStartCheck = .notReported,
+                surfaceShares: SurfaceShares? = nil) {
         self.window = window
         self.targetPercent = targetPercent
         self.estimatedPercent = estimatedPercent
@@ -237,6 +242,7 @@ public struct Snapshot: Equatable, Sendable {
         self.extraUsage = extraUsage
         self.planCredit = planCredit
         self.windowStartCheck = windowStartCheck
+        self.surfaceShares = surfaceShares
     }
 
     /// Age of the live figure, when there is one: since it was last PROVEN

@@ -57,6 +57,41 @@ public struct UsageUtilization: Sendable, Decodable {
         }
     }
 
+    /// Anthropic's split of the week's use across its apps:
+    /// `seven_day_breakdown.rows` (Claude Code, Chats, Cowork, Other), paired
+    /// with the weekly reading's `resets_at` from the same fetch so a split
+    /// describing a week that has ended is never shown against the next one.
+    ///
+    /// Account-wide, and the one figure that names what this Mac's transcripts
+    /// cannot see: chats on claude.ai, Cowork, other machines. `percent` is a
+    /// share of what has been used, not of the limit: the rows sum to 100,
+    /// while their `percent_of_limit` siblings sum to the weekly figure
+    /// (measured 2026-12-18: 99 / 1 / 0 / 0 against 13 / 0 / 0 / 0).
+    public struct SurfaceBreakdown: Equatable, Sendable {
+        public struct Share: Equatable, Sendable {
+            public let name: String
+            public let percent: Double
+
+            public init(name: String, percent: Double) {
+                self.name = name
+                self.percent = percent
+            }
+        }
+
+        /// In the order Anthropic sent them.
+        public let shares: [Share]
+        public let resetsAt: Date
+        /// The fetch it came with (`fetchedAtMs`): with the refresh off the
+        /// split can be days old, and the row's tooltip says so.
+        public let fetchedAt: Date
+
+        public init(shares: [Share], resetsAt: Date, fetchedAt: Date) {
+            self.shares = shares
+            self.resetsAt = resetsAt
+            self.fetchedAt = fetchedAt
+        }
+    }
+
     /// The per-model weekly limit — `kind: "weekly_scoped"`.
     public struct ScopedLimit: Equatable, Sendable {
         public let percent: Double
@@ -141,6 +176,9 @@ public struct UsageUtilization: Sendable, Decodable {
     public let weeklyWindowStart: ReportedWindowStart?
     /// Extra usage, when it is on or paused by Anthropic. See `ExtraUsage`.
     public let extraUsage: ExtraUsage?
+    /// `nil` when absent, malformed, empty, or when there is no weekly reading
+    /// to pair it with.
+    public let surfaceBreakdown: SurfaceBreakdown?
     /// `oauthAccount.organizationRateLimitTier`, set by `UtilizationStore` —
     /// not by this decoder, because it lives outside this block. The one string
     /// read from `oauthAccount`; see `UtilizationStore`.
@@ -172,6 +210,12 @@ public struct UsageUtilization: Sendable, Decodable {
         }
         extraUsage = ExtraUsage.resolve(spend: block?.spend, extra: block?.extraUsage,
                                         fetchedAt: fetchedAt)
+        let fetchedDate = Date(timeIntervalSince1970: fetchedAt)
+        surfaceBreakdown = block?.sevenDay.flatMap { reading in
+            let shares = block?.surfaceShares ?? []
+            return shares.isEmpty ? nil : SurfaceBreakdown(shares: shares, resetsAt: reading.resetsAt,
+                                                           fetchedAt: fetchedDate)
+        }
         rateLimitTier = nil
     }
 
@@ -188,6 +232,8 @@ public struct UsageUtilization: Sendable, Decodable {
         var extraUsage: ExtraUsage.RawExtraUsage?
         /// `seven_day_breakdown.window_started_at`, unparsed.
         var windowStartedAt: String?
+        /// `seven_day_breakdown.rows`, each with a name and a share.
+        var surfaceShares: [SurfaceBreakdown.Share]
 
         enum CodingKeys: String, CodingKey {
             case sevenDay = "seven_day"
@@ -213,19 +259,43 @@ public struct UsageUtilization: Sendable, Decodable {
             scopedWeekly = limits.first { $0.kind == "weekly_scoped" }?.resolvedScoped
             spend = (try? c.decodeIfPresent(ExtraUsage.RawSpend.self, forKey: .spend)) ?? nil
             extraUsage = (try? c.decodeIfPresent(ExtraUsage.RawExtraUsage.self, forKey: .extraUsage)) ?? nil
-            windowStartedAt = ((try? c.decodeIfPresent(RawBreakdown.self, forKey: .breakdown)) ?? nil)?
-                .windowStartedAt
+            let breakdown = (try? c.decodeIfPresent(RawBreakdown.self, forKey: .breakdown)) ?? nil
+            windowStartedAt = breakdown?.windowStartedAt
+            surfaceShares = breakdown?.shares ?? []
         }
     }
 
-    /// Only the start is read. `rows` splits the figure by surface (Claude
-    /// Code, chats, …) and is not used.
+    /// The start, and `rows`: the figure split by surface (Claude Code,
+    /// chats, …). Each row decodes on its own; a row with no name or no share
+    /// is dropped rather than costing the others.
     private struct RawBreakdown: Decodable {
         var windowStartedAt: String?
-        enum CodingKeys: String, CodingKey { case windowStartedAt = "window_started_at" }
+        var shares: [SurfaceBreakdown.Share]
+        enum CodingKeys: String, CodingKey {
+            case windowStartedAt = "window_started_at"
+            case rows
+        }
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             windowStartedAt = (try? c.decodeIfPresent(String.self, forKey: .windowStartedAt)) ?? nil
+            let rows = ((try? c.decodeIfPresent([RawRow].self, forKey: .rows)) ?? nil) ?? []
+            shares = rows.compactMap(\.share)
+        }
+    }
+
+    private struct RawRow: Decodable {
+        var share: SurfaceBreakdown.Share?
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case percent
+        }
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let name = (try? c.decodeIfPresent(String.self, forKey: .displayName)) ?? nil
+            let percent = (try? c.decodeIfPresent(Double.self, forKey: .percent)) ?? nil
+            guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty,
+                  let percent, percent.isFinite else { share = nil; return }
+            share = SurfaceBreakdown.Share(name: name, percent: percent)
         }
     }
 
@@ -235,12 +305,15 @@ public struct UsageUtilization: Sendable, Decodable {
 
         enum CodingKeys: String, CodingKey {
             case utilization
+            case utilizationPrecise = "utilization_precise"
             case resetsAt = "resets_at"
         }
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            utilization = (try? c.decodeIfPresent(Double.self, forKey: .utilization)) ?? nil
+            utilization = UsageUtilization.precise(
+                (try? c.decodeIfPresent(Double.self, forKey: .utilizationPrecise)) ?? nil,
+                else: (try? c.decodeIfPresent(Double.self, forKey: .utilization)) ?? nil)
             resetsAt = (try? c.decodeIfPresent(String.self, forKey: .resetsAt)) ?? nil
         }
 
@@ -251,6 +324,36 @@ public struct UsageUtilization: Sendable, Decodable {
             return Reading(percent: utilization, resetsAt: date)
         }
     }
+
+    /// The one-decimal figure when the block carries one, else the whole one.
+    ///
+    /// 🔴 **The whole figure is a ceiling, not a rounding.** Measured
+    /// 2026-12-18 across five fetches: 10.8 → 11, 11.2 → 12, 11.3 → 12,
+    /// 11.4 → 12. So it overstated the week by up to a point, and it disagreed
+    /// with the status line, whose `used_percentage` is the same fraction
+    /// rounded to one decimal (`round(f × 1000) / 10`). A capture from each
+    /// source in one minute could read 11.3 and 12.
+    ///
+    /// A non-finite or negative precise figure is not a figure: the whole one
+    /// stands in, so a malformed sibling never costs the reading.
+    ///
+    /// 🔴 **Checked against the whole figure, never trusted over it.** The
+    /// precise field is undocumented. Were it to change meaning (a 0 to 1
+    /// fraction, say), reading it blindly would drop the week from 12 to 0.12,
+    /// and a drop of two points or more opens a false re-grant. So with both
+    /// present it is read only within the ceiling's own point,
+    /// `whole - 1 ... whole`, give or take `preciseTolerance` for float
+    /// representation; outside that the whole figure stands.
+    static func precise(_ precise: Double?, else whole: Double?) -> Double? {
+        guard let precise, precise.isFinite, precise >= 0 else { return whole }
+        guard let whole else { return precise }
+        let band = (whole - 1 - preciseTolerance)...(whole + preciseTolerance)
+        return band.contains(precise) ? precise : whole
+    }
+
+    /// Float slack on `precise(_:else:)`'s band. A tenth of the figure's own
+    /// resolution, so 12.1 beside 12 still falls outside.
+    static let preciseTolerance = 0.01
 
     private struct RawLimit: Decodable {
         var kind: String?
@@ -278,13 +381,16 @@ public struct UsageUtilization: Sendable, Decodable {
 
         enum CodingKeys: String, CodingKey {
             case kind, percent, severity, scope
+            case percentPrecise = "percent_precise"
             case resetsAt = "resets_at"
         }
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? nil
-            percent = (try? c.decodeIfPresent(Double.self, forKey: .percent)) ?? nil
+            percent = UsageUtilization.precise(
+                (try? c.decodeIfPresent(Double.self, forKey: .percentPrecise)) ?? nil,
+                else: (try? c.decodeIfPresent(Double.self, forKey: .percent)) ?? nil)
             severity = (try? c.decodeIfPresent(String.self, forKey: .severity)) ?? nil
             resetsAt = (try? c.decodeIfPresent(String.self, forKey: .resetsAt)) ?? nil
             scope = (try? c.decodeIfPresent(Scope.self, forKey: .scope)) ?? nil

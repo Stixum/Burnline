@@ -97,18 +97,20 @@ struct SettingsView: View {
                 store.refreshClaudeExecutable()
             }
         } message: {
-            // Says the part the inline description doesn't: that this starts
-            // real sessions, and that those sessions reach Anthropic. "Uses no
-            // message quota" is measured — /usage produces no assistant turn —
-            // but it is not the same as "does nothing".
+            // Says the part the inline description doesn't: what the session
+            // sends, that it is a real session, and that it reaches Anthropic.
+            // `get_usage` makes no model request (measured 2026-12-18); the
+            // `/usage` fallback makes one Haiku `quota_check` call per run.
             Text((store.authBlock.map { "\($0.kind.title), so nothing will run until "
                       + "that is fixed.\n\n" } ?? "")
-                 + "Burnline will run /usage in a brief Claude Code session when the figure "
+                 + "Burnline will ask Claude Code for your usage in a brief background "
+                 + "session when the figure "
                  + "goes stale: no more than every "
                  + "\(store.settings.usageRefreshInterval.prose) normally, up to every "
                  + "10 minutes near a limit.\n\n"
-                 + "This uses no message quota, but it starts real Claude Code sessions, "
-                 + "which contact Anthropic.\n\n"
+                 + "It sends no message; if it has to fall back to /usage, Claude Code "
+                 + "sends one small Haiku request. Either way these are real Claude Code "
+                 + "sessions, which contact Anthropic.\n\n"
                  + "The first time, macOS will ask for folder access on Claude Code's "
                  + "behalf (Documents, Downloads, cloud drives). Decline them all; "
                  + "Burnline doesn't need them.\n\n"
@@ -291,10 +293,12 @@ struct SettingsView: View {
                 }
             ))
             // Says plainly what it does, because it spawns processes. Off by
-            // default for that reason.
-            Text("Runs /usage in a brief Claude Code session when the figure goes "
-                 + "stale. Uses no message quota. Without it, usage updates only while "
-                 + "you work in a terminal session.")
+            // default for that reason. No longer than the line it replaced:
+            // the General column has ~15pt to spare (see CLAUDE.md), and what
+            // the session sends is in the confirmation above.
+            Text("Asks Claude Code for your usage in a brief session when the figure "
+                 + "goes stale. Without it, usage updates only while you work in a "
+                 + "terminal session.")
                 .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
 

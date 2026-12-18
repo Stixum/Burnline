@@ -131,9 +131,9 @@ Two honest limits worth knowing:
 
 ## Automatic refresh
 
-**"Refresh usage automatically" is off by default.** Turn it on and Burnline runs `/usage` in a brief Claude Code session when the figure goes stale, because otherwise nothing corrects it.
+**"Refresh usage automatically" is off by default.** Turn it on and Burnline asks Claude Code for your usage in a brief background session when the figure goes stale, because otherwise nothing corrects it.
 
-It uses no message quota. `/usage` produces no assistant turn.
+It sends no message; if it has to fall back to `/usage`, Claude Code sends one small Haiku request. Normally it takes a few seconds; the `/usage` fallback takes about half a minute.
 
 **Burnline asks once, and never turns it on itself.** When the figure has gone a day without a reading from Anthropic (or there is none at all and no status line has reported), the popover offers it. "Turn on…" opens Settings and asks you to confirm; "No thanks" is remembered and the offer does not come back. The switch is always in Settings, under General, and once it is off no further session is started. Nothing is installed or scheduled outside the app: the refresh only runs while Burnline is running.
 
@@ -143,7 +143,7 @@ Before starting a session it runs `claude auth status`, which reads no network a
 
 **macOS will ask for folder access the first time, naming Claude Code.** Documents, Downloads, whatever cloud drives you have. That is Claude Code looking at your home directory when it starts, which it does whenever you run it.
 
-**Decline all of them. It still works, and Burnline never wanted them.** Verified on a clean machine.
+**Decline all of them. It still works, and Burnline never wanted them.** Verified on a clean machine with the `/usage` session; the newer usage request has not been tried on one.
 
 The sessions it starts contact Anthropic. Leave the setting off and the only network request left is the update check.
 

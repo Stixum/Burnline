@@ -535,7 +535,7 @@ final class UsageStore {
         defer { isPolling = false }
 
         let before = utilizationStore.load()?.fetchedAt
-        let outcome = await poller.poll()
+        let outcome = await poller.poll(cacheStamp: { utilizationStore.load()?.fetchedAt })
 
         switch outcome {
         case let .skippedSignedOut(kind):
@@ -650,8 +650,8 @@ final class UsageStore {
     }
 
     /// True while a manual check is running, so the button can say so. A poll
-    /// takes roughly half a minute; without feedback it looks like nothing
-    /// happened.
+    /// takes a few seconds, or roughly half a minute on the `/usage` fallback;
+    /// without feedback it looks like nothing happened.
     private(set) var isPolling = false
 
     /// Refresh the anchor right now, because the user asked.
@@ -854,7 +854,8 @@ final class UsageStore {
                                          extraUsage: utilization?.extraUsage,
                                          planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                          reportedWindowStart: utilization?.weeklyWindowStart,
-                                         trustedProvenAt: resolution.trustedProvenAt)
+                                         trustedProvenAt: resolution.trustedProvenAt,
+                                         surfaceBreakdown: utilization?.surfaceBreakdown)
 
         // Before the observation feed's guards: the evaluation must run on
         // every rebuild, and the block below returns early.

@@ -8,11 +8,12 @@ public struct BurnlineSettings: Equatable, Sendable, Codable {
     public var targetMode: TargetMode
     public var dayBoundary: DayBoundary
     public var menuBarMode: MenuBarMode
-    /// Spawn a short-lived Claude Code session running `/usage` when the anchor
-    /// goes stale. **Off by default**: reading files is one kind of app, and
-    /// spawning processes on someone's machine is another. Costs no model
-    /// tokens — `/usage` produces no assistant turn — but it does create real
-    /// sessions. See `PollDecision`.
+    /// Spawn a short-lived Claude Code session to refresh usage when the anchor
+    /// goes stale (`get_usage`, else `/usage`; see `UsageRequest`). **Off by
+    /// default**: reading files is one kind of app, and spawning processes on
+    /// someone's machine is another. `get_usage` makes no model request; the
+    /// `/usage` fallback makes one Haiku `quota_check` call. Either creates a
+    /// real session. See `PollDecision`.
     public var refreshesUsageAutomatically: Bool
     /// Ceiling on how often the anchor is refreshed. Pressure on any limit
     /// tightens below this; nothing loosens past it.

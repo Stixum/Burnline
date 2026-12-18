@@ -300,8 +300,9 @@ private func quietHelper(for age: TimeInterval) -> StatuslineReport {
     for offer in [RefreshOffer.stale(age: 3 * day), .noReading] {
         #expect(offer.title == "Refresh automatically?")
         #expect(offer.detail.contains("desktop app"))
-        #expect(offer.detail.contains("/usage"))
-        #expect(offer.detail.contains("Claude Code session"))
+        #expect(offer.detail.contains("ask Claude Code for your usage in a brief background session"))
+        // `/usage` is the fallback now, not what the offer turns on.
+        #expect(!offer.detail.contains("/usage"))
         #expect(offer.detail.contains("Nothing runs until you turn it on"))
     }
     // The button opens a confirmation rather than acting: the ellipsis says so.

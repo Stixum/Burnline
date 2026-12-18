@@ -49,12 +49,25 @@ enum DisclaimedSpawn {
     /// child's stdin, stdout and stderr, and putting it in its own session so
     /// the pty becomes its controlling terminal.
     ///
-    /// Returns the child's pid, or `nil` if the spawn failed.
+    /// Returns the child's pid, or -1 if the spawn failed.
     static func spawn(executable: String,
                       arguments: [String],
                       environment: [String: String],
                       workingDirectory: String,
                       replica: Int32) -> pid_t {
+        spawn(executable: executable, arguments: arguments, environment: environment,
+              workingDirectory: workingDirectory, standardIO: (replica, replica, replica))
+    }
+
+    /// The same spawn with the child's stdin, stdout and stderr on separate
+    /// descriptors: pipes, for the `get_usage` request, which needs no
+    /// terminal. Still its own session (so the group kill reaches every
+    /// descendant) and still disclaimed.
+    static func spawn(executable: String,
+                      arguments: [String],
+                      environment: [String: String],
+                      workingDirectory: String,
+                      standardIO: (input: Int32, output: Int32, error: Int32)) -> pid_t {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
@@ -80,9 +93,9 @@ enum DisclaimedSpawn {
         var fileActions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&fileActions)
         defer { posix_spawn_file_actions_destroy(&fileActions) }
-        for descriptor in Int32(0)...Int32(2) {
-            posix_spawn_file_actions_adddup2(&fileActions, replica, descriptor)
-        }
+        posix_spawn_file_actions_adddup2(&fileActions, standardIO.input, 0)
+        posix_spawn_file_actions_adddup2(&fileActions, standardIO.output, 1)
+        posix_spawn_file_actions_adddup2(&fileActions, standardIO.error, 2)
         // The _np variant deliberately. macOS 26 deprecates it in favour of
         // posix_spawn_file_actions_addchdir, which does not exist on macOS 14 —
         // and 14 is the floor this app supports. A deprecation warning is the
