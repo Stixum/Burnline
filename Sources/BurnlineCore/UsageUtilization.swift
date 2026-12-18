@@ -81,10 +81,14 @@ public struct UsageUtilization: Sendable, Decodable {
         /// In the order Anthropic sent them.
         public let shares: [Share]
         public let resetsAt: Date
+        /// The fetch it came with (`fetchedAtMs`): with the refresh off the
+        /// split can be days old, and the row's tooltip says so.
+        public let fetchedAt: Date
 
-        public init(shares: [Share], resetsAt: Date) {
+        public init(shares: [Share], resetsAt: Date, fetchedAt: Date) {
             self.shares = shares
             self.resetsAt = resetsAt
+            self.fetchedAt = fetchedAt
         }
     }
 
@@ -206,9 +210,11 @@ public struct UsageUtilization: Sendable, Decodable {
         }
         extraUsage = ExtraUsage.resolve(spend: block?.spend, extra: block?.extraUsage,
                                         fetchedAt: fetchedAt)
+        let fetchedDate = Date(timeIntervalSince1970: fetchedAt)
         surfaceBreakdown = block?.sevenDay.flatMap { reading in
             let shares = block?.surfaceShares ?? []
-            return shares.isEmpty ? nil : SurfaceBreakdown(shares: shares, resetsAt: reading.resetsAt)
+            return shares.isEmpty ? nil : SurfaceBreakdown(shares: shares, resetsAt: reading.resetsAt,
+                                                           fetchedAt: fetchedDate)
         }
         rateLimitTier = nil
     }
@@ -330,10 +336,24 @@ public struct UsageUtilization: Sendable, Decodable {
     ///
     /// A non-finite or negative precise figure is not a figure: the whole one
     /// stands in, so a malformed sibling never costs the reading.
+    ///
+    /// 🔴 **Checked against the whole figure, never trusted over it.** The
+    /// precise field is undocumented. Were it to change meaning (a 0 to 1
+    /// fraction, say), reading it blindly would drop the week from 12 to 0.12,
+    /// and a drop of two points or more opens a false re-grant. So with both
+    /// present it is read only within the ceiling's own point,
+    /// `whole - 1 ... whole`, give or take `preciseTolerance` for float
+    /// representation; outside that the whole figure stands.
     static func precise(_ precise: Double?, else whole: Double?) -> Double? {
-        if let precise, precise.isFinite, precise >= 0 { return precise }
-        return whole
+        guard let precise, precise.isFinite, precise >= 0 else { return whole }
+        guard let whole else { return precise }
+        let band = (whole - 1 - preciseTolerance)...(whole + preciseTolerance)
+        return band.contains(precise) ? precise : whole
     }
+
+    /// Float slack on `precise(_:else:)`'s band. A tenth of the figure's own
+    /// resolution, so 12.1 beside 12 still falls outside.
+    static let preciseTolerance = 0.01
 
     private struct RawLimit: Decodable {
         var kind: String?

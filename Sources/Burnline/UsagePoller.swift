@@ -33,8 +33,7 @@ import BurnlineCore
 /// is the opposite: a print-mode session with no terminal.
 @MainActor
 final class UsagePoller {
-    private var running: pid_t?
-    /// The whole poll, both methods: `running` is set per child.
+    /// The whole poll, both methods.
     private var busy = false
 
     /// Which way to refresh, kept across launches so a Claude Code build that
@@ -117,7 +116,7 @@ final class UsagePoller {
     @discardableResult
     func poll(cacheStamp: () -> TimeInterval?) async -> Outcome {
         Self.log("poll requested")
-        guard !busy, running == nil else { Self.log("skipped: already running"); return .skippedBusy }
+        guard !busy else { Self.log("skipped: already running"); return .skippedBusy }
         busy = true
         defer { busy = false }
 
@@ -169,7 +168,7 @@ final class UsagePoller {
         let ptyAfter = cacheStamp()
         method.recordFallback(cacheMoved: ptyAfter != nil && ptyAfter != ptyBefore, build: build,
                               now: Date().timeIntervalSince1970)
-        if let fallback = method.fallback, fallback.build == build {
+        if method.method(for: build) == .pty, let fallback = method.fallback {
             Self.log("get_usage given up for this build: \(fallback.reason.description)")
         }
         saveMethod()
@@ -218,56 +217,50 @@ final class UsagePoller {
             return .noAnswer
         }
         Self.log("launched pid \(pid) for get_usage (disclaimed: \(DisclaimedSpawn.isAvailable))")
-        running = pid
-        defer {
-            running = nil
-            try? FileManager.default.removeItem(at: scratch)
-        }
+        defer { try? FileManager.default.removeItem(at: scratch) }
 
         // ⚠️ Read to EOF, not to the answer. Closing our end as soon as the
         // answer arrives would kill Claude Code with SIGPIPE on its next write,
         // possibly mid-write to `~/.claude.json`. The answer is handed over
-        // through `found`; the drain ends when every writer has exited.
+        // through `found`; Core's `UsageRequest.Scanner` frames the lines.
+        //
+        // 🔴 **And the drain can be stopped.** A pipe has no hangup: a
+        // descendant that outlives the group kill (one that left the group)
+        // holds the write end open, and a blocking `read` would wait for its
+        // whole life. So the drain waits in `poll(2)` and checks `found` for a
+        // stop between waits; `endChild` has reaped by the time it is told.
         let found = ReplyBox()
         let fd = output[0]
-        let drain = Task.detached {
-            var pending = Data()
+        Task.detached {
+            var scanner = UsageRequest.Scanner()
             var buffer = [UInt8](repeating: 0, count: 65_536)
+            var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             defer { close(fd); found.finish() }
-            while true {
-                let n = read(fd, &buffer, buffer.count)
+            while !found.isStopped {
+                let n = Darwin.poll(&ready, 1, 100)
+                if n == 0 || (n < 0 && errno == EINTR) { continue }
                 guard n > 0 else { return }
-                // Once answered, only drain.
-                guard found.reply == nil else { continue }
-                pending.append(contentsOf: buffer[0..<n])
-                while let newline = pending.firstIndex(of: 0x0A) {
-                    let line = Data(pending[pending.startIndex..<newline])
-                    pending.removeSubrange(pending.startIndex...newline)
-                    if let reply = UsageRequest.reply(fromLine: line) {
-                        found.set(reply)
-                        pending.removeAll()
-                        break
-                    }
-                }
-                // A line this long is not the answer; stop holding it.
-                if pending.count > 4_000_000 { pending.removeAll() }
+                let count = read(fd, &buffer, buffer.count)
+                guard count > 0 else { return }
+                if let reply = scanner.feed(Data(buffer[0..<count])) { found.set(reply) }
             }
         }
-        _ = drain
 
         let request = UsageRequest.requestLine
         let written = request.withUnsafeBytes { write(input[1], $0.baseAddress, request.count) }
         if written != request.count { Self.log("get_usage: short write (\(written))") }
 
+        // Leaves early on cancellation: the cleanup below still runs.
         let deadline = Date().addingTimeInterval(UsageRequest.deadline)
         while found.reply == nil, !found.isFinished, Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { break }
         }
         let reply = found.reply
 
         // Closing stdin ends a stream-json session cleanly (exit 0, measured).
         close(input[1])
         await endChild(pid, graceSeconds: 5)
+        found.stop()
         return reply.map { .reply($0) } ?? .noAnswer
     }
 
@@ -278,26 +271,35 @@ final class UsagePoller {
     /// keeps its pid, and with it the group id, from being reused, so the
     /// group kill cannot reach an unrelated process; once reaped, `-pid` could
     /// name someone else's group. `WNOWAIT` sees the exit without reaping.
+    ///
+    /// 🔴 SIGKILL goes to the group every time, a clean exit included. A
+    /// descendant (a hook, a helper) can ignore SIGTERM, and a leader that
+    /// exited cleanly says nothing about its descendants.
     private func endChild(_ pid: pid_t, graceSeconds: Double) async {
         func hasExited() -> Bool {
             var info = siginfo_t()
             return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
         }
+        // Leaves early on cancellation; the kill and the reap still follow.
         let grace = Date().addingTimeInterval(graceSeconds)
         while !hasExited(), Date() < grace {
-            try? await Task.sleep(for: .milliseconds(50))
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { break }
         }
-        // Descendants (hooks, helpers) go with the leader either way.
         kill(-pid, SIGTERM)
-        if !hasExited() {
-            try? await Task.sleep(for: .seconds(1))
-            kill(-pid, SIGKILL)
-        }
+        await Self.pause(.seconds(1))
+        kill(-pid, SIGKILL)
         var status: Int32 = 0
         for _ in 0..<40 {
             if waitpid(pid, &status, WNOHANG) != 0 { break }
-            try? await Task.sleep(for: .milliseconds(50))
+            await Self.pause(.milliseconds(50))
         }
+    }
+
+    /// A sleep that cancellation cannot cut short, for cleanup that must run
+    /// in full: a cancelled `Task.sleep` returns at once, and the reap loop
+    /// would spin through its tries before the SIGKILL landed.
+    private static func pause(_ duration: Duration) async {
+        await Task.detached { try? await Task.sleep(for: duration) }.value
     }
 
     /// Today's `/usage` poll: a TUI session in a pty, the fallback.
@@ -354,11 +356,7 @@ final class UsagePoller {
         }
         Self.log("launched pid \(pid): \(executable) --model haiku"
                  + " (disclaimed: \(DisclaimedSpawn.isAvailable))")
-        running = pid
-        defer {
-            running = nil
-            try? FileManager.default.removeItem(at: scratch)
-        }
+        defer { try? FileManager.default.removeItem(at: scratch) }
 
         // The parent keeps only the primary side; holding the replica open would
         // stop the child ever seeing EOF.
@@ -424,7 +422,7 @@ final class UsagePoller {
         if ProcessInfo.processInfo.environment["BURNLINE_POLL_LOG"] != nil {
             // ⚠️ Bounded. `drain.cancel()` does not interrupt a blocking `read`,
             // so awaiting the value unconditionally could park here forever —
-            // and the defer that clears `running` would never run, killing
+            // and the defer in `poll` that clears `busy` would never run, killing
             // automatic refresh until relaunch. A diagnostic must not be able
             // to disable the feature it diagnoses.
             drain.cancel()
@@ -449,14 +447,19 @@ final class UsagePoller {
     }
 }
 
-/// The `get_usage` answer, handed from the drain to the poller.
+/// The `get_usage` answer, handed from the drain to the poller, and the
+/// poller's word to the drain that it can stop.
 private final class ReplyBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _reply: UsageRequest.Reply?
     private var _finished = false
+    private var _stopped = false
 
     var reply: UsageRequest.Reply? { lock.withLock { _reply } }
+    /// The drain has ended: EOF, or told to stop.
     var isFinished: Bool { lock.withLock { _finished } }
+    var isStopped: Bool { lock.withLock { _stopped } }
     func set(_ reply: UsageRequest.Reply) { lock.withLock { if _reply == nil { _reply = reply } } }
     func finish() { lock.withLock { _finished = true } }
+    func stop() { lock.withLock { _stopped = true } }
 }

@@ -502,8 +502,8 @@ struct PopoverView: View {
             // the name is stated. The History button beside it already does.
             .accessibilityLabel("Refresh now")
             .accessibilityValue(store.isPolling ? "Refreshing" : "")
-            .help("Refresh now: runs /usage in a brief Claude Code session. "
-                  + "No message quota; about half a minute.")
+            .help("Refresh now: asks Claude Code for your usage in a brief "
+                  + "background session. Usually a few seconds.")
         }
     }
 

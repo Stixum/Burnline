@@ -143,7 +143,8 @@ private let stale: TimeInterval = 30 * 60
     #expect(store.load().fallback?.reason == .unsupported)
 }
 
-/// Versioned; discard, never migrate. The positive control is the test above.
+/// Versioned; discard, never migrate. Positive control:
+/// `aRefreshMethodFileAtTheCurrentVersionIsRead`.
 @Test func aRefreshMethodFileFromAnotherVersionIsDiscarded() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("refresh-method-\(UUID().uuidString)")
@@ -152,6 +153,52 @@ private let stale: TimeInterval = 30 * 60
     let json = #"{"version":99,"strikes":0,"fallback":{"build":"\#(build)","reason":"unsupported","since":1}}"#
     try Data(json.utf8).write(to: directory.appendingPathComponent("refresh-method.json"))
     #expect(RefreshMethodStore(directory: directory).load() == .initial)
+}
+
+/// Rule 2 holds for every answer: the store reads the cache, not the answer.
+@Test func aMovedCacheIsASuccessWhateverTheAnswerSaid() {
+    for attempt: RefreshMethod.Attempt in [.noAnswer, .reply(.failed), .reply(.malformed),
+                                           .reply(.unsupported), .reply(.unavailable)] {
+        var method = RefreshMethod.initial
+        #expect(method.record(attempt, build: build, cacheMoved: true, cacheAge: stale, now: 0) == .done,
+                "\(attempt)")
+        #expect(method.method(for: build) == .getUsage, "\(attempt)")
+    }
+}
+
+/// The positive control for the discard below: the same literal at the
+/// current version is read, so the discard is the version's doing.
+@Test func aRefreshMethodFileAtTheCurrentVersionIsRead() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("refresh-method-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let json = #"{"version":1,"strikes":0,"fallback":{"build":"\#(build)","reason":"unsupported","since":1}}"#
+    try Data(json.utf8).write(to: directory.appendingPathComponent("refresh-method.json"))
+    #expect(RefreshMethodStore(directory: directory).load().method(for: build) == .pty)
+}
+
+/// An update that rewrites the file in place keeps the path; the later
+/// modification time is what makes it another build.
+@Test func anInPlaceUpdateWithALaterModificationTimeIsANewBuild() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("claude-build-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("claude")
+    try Data("a".utf8).write(to: file)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_765_000_000)],
+                                          ofItemAtPath: file.path)
+    let before = ClaudeExecutable.build(at: file.path)
+    try Data("b".utf8).write(to: file)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_766_000_000)],
+                                          ofItemAtPath: file.path)
+    let after = ClaudeExecutable.build(at: file.path)
+    #expect(after != before)
+
+    var method = RefreshMethod.initial
+    _ = method.record(.reply(.unsupported), build: before, cacheMoved: false, cacheAge: stale, now: 0)
+    #expect(method.method(for: after) == .getUsage)
 }
 
 @Test func theBuildFollowsTheSymlinkToTheFileAnUpdateReplaces() throws {

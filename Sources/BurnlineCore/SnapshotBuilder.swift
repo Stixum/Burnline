@@ -157,7 +157,8 @@ public enum SnapshotBuilder {
         guard let breakdown,
               abs(breakdown.resetsAt.timeIntervalSince(window.end)) <= RateLimitHighWater.sameWindowTolerance
         else { return nil }
-        return Snapshot.SurfaceShares(breakdown)
+        // The user's own clock, like the extra-usage row.
+        return Snapshot.SurfaceShares(breakdown, timeZone: .current)
     }
 
     /// How far Anthropic's reported start may sit from the 168-hour rule and

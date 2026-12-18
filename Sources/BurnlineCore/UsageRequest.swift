@@ -116,6 +116,52 @@ public enum UsageRequest {
         guard available else { return .unavailable }
         return answer["rate_limits"] is [String: Any] ? .limits : .malformed
     }
+
+    /// Frames Claude Code's stdout into lines and picks out our answer, for
+    /// `UsagePoller`'s drain, which hands it whatever each `read` returned.
+    ///
+    /// - A line can arrive split across reads; it is held until its newline.
+    /// - Every other line (hook output, system messages) comes first and is
+    ///   skipped, so the first answer to our request wins and later bytes are
+    ///   not held.
+    /// - A line longer than `lineLimit` is not the answer (ours is under a
+    ///   kilobyte); it is dropped through its newline rather than held, and
+    ///   its tail is never read as a line of its own.
+    public struct Scanner: Sendable {
+        public static let lineLimit = 4_000_000
+
+        public private(set) var reply: Reply?
+        /// Bytes after the last newline, at most `lineLimit` of them.
+        public private(set) var pending = Data()
+        private var discarding = false
+
+        public init() {}
+
+        /// The reply, the one time it completes; nil before and after.
+        public mutating func feed(_ bytes: Data) -> Reply? {
+            guard reply == nil else { return nil }
+            var rest = bytes[...]
+            while let newline = rest.firstIndex(of: 0x0A) {
+                let piece = rest[rest.startIndex..<newline]
+                rest = rest[rest.index(after: newline)...]
+                if discarding { discarding = false; continue }
+                var line = pending
+                line.append(contentsOf: piece)
+                pending = Data()
+                if let found = UsageRequest.reply(fromLine: line) {
+                    reply = found
+                    return found
+                }
+            }
+            guard !discarding else { return nil }
+            pending.append(contentsOf: rest)
+            if pending.count > Self.lineLimit {
+                pending = Data()
+                discarding = true
+            }
+            return nil
+        }
+    }
 }
 
 /// Which way `UsagePoller` refreshes: `get_usage` first, the pty `/usage`
@@ -124,16 +170,18 @@ public enum UsageRequest {
 ///
 /// **The rule.**
 /// 1. Try `get_usage` unless this Claude Code build has already lost it.
-/// 2. An attempt that refreshed the cache is the success case.
-/// 3. An attempt that did not falls back to the pty for this poll. Only an
-///    answer from a snapshot under a minute old is excused: there was
-///    nothing to refresh.
+/// 2. An attempt after which the cache moved is a success, whatever the
+///    answer said: the cache is what the store reads, not the answer.
+/// 3. An attempt that did not move it falls back to the pty for this poll.
+///    Only an answer from a snapshot under a minute old is excused: there
+///    was nothing to refresh.
 /// 4. `unsupported` or `malformed` loses `get_usage` for this build at once.
-/// 5. Otherwise it is lost only when the pty then refreshed what `get_usage`
-///    did not, twice in a row. That is evidence of a break; both failing
-///    (offline, a 429, an outage) is evidence of nothing.
+/// 5. Otherwise it is lost after two strikes with no success between. A
+///    strike is an attempt the pty then refreshed what `get_usage` did not:
+///    evidence of a break. Both failing (offline, a 429, an outage) is
+///    evidence of nothing and is not a strike.
 /// 6. A different Claude Code build (another path, or the same path
-///    rewritten by an update) tries `get_usage` again.
+///    rewritten by an update) tries `get_usage` again, with no strikes.
 public struct RefreshMethod: Equatable, Sendable, Codable {
     public static let currentVersion = 1
 
@@ -168,6 +216,7 @@ public struct RefreshMethod: Equatable, Sendable, Codable {
     public struct Fallback: Equatable, Sendable, Codable {
         public let build: String
         public let reason: Reason
+        /// When it was given up, for the probe's "refresh method" line.
         public let since: TimeInterval
     }
 
@@ -193,7 +242,7 @@ public struct RefreshMethod: Equatable, Sendable, Codable {
 
     public var version: Int
     public private(set) var fallback: Fallback?
-    /// Consecutive attempts the pty then succeeded at.
+    /// Strikes since the last success (rule 5).
     public private(set) var strikes: Int
     /// The build the strikes were counted against.
     public private(set) var strikesBuild: String?
@@ -222,35 +271,32 @@ public struct RefreshMethod: Equatable, Sendable, Codable {
                                 cacheAge: TimeInterval?, now: TimeInterval) -> Next {
         if strikesBuild != build { strikes = 0; strikesBuild = build }
         pending = nil
+        // Rule 2, before the answer is looked at.
+        if cacheMoved { strikes = 0; return .done }
 
         switch attempt {
         case .reply(.unsupported):
             fallback = Fallback(build: build, reason: .unsupported, since: now)
-            return .ptyThisTime
         case .reply(.malformed):
             fallback = Fallback(build: build, reason: .malformed, since: now)
-            return .ptyThisTime
         case .reply(.limits), .reply(.unavailable):
-            if cacheMoved { strikes = 0; return .done }
             // Answered from a snapshot under a minute old: nothing to refresh.
             if let cacheAge, cacheAge < Self.snapshotReuse { return .done }
             pending = .answeredWithoutRefreshing
-            return .ptyThisTime
         case .reply(.failed):
-            if cacheMoved { strikes = 0; return .done }
             pending = .answeredWithoutRefreshing
-            return .ptyThisTime
         case .noAnswer:
-            if cacheMoved { strikes = 0; return .done }
             pending = .noAnswer
-            return .ptyThisTime
         }
+        return .ptyThisTime
     }
 
     /// Folds in the pty poll that ran because `record` said `.ptyThisTime`.
+    /// Only an attempt that left a reason pending can earn a strike, and
+    /// `record` leaves none when it gives `get_usage` up outright.
     public mutating func recordFallback(cacheMoved: Bool, build: String, now: TimeInterval) {
         defer { pending = nil }
-        guard let reason = pending, fallback?.build != build, cacheMoved else { return }
+        guard let reason = pending, cacheMoved else { return }
         strikes += 1
         if strikes >= Self.strikesToFallBack {
             fallback = Fallback(build: build, reason: reason, since: now)

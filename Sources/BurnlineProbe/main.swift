@@ -180,22 +180,26 @@ let extraUsageNote = snapshot.extraUsage.map { "\($0.value)   (\($0.style))" } ?
 let planCreditNote = snapshot.planCredit?.settingsLine ?? "none"
 // Off the SNAPSHOT too: nil when fewer than two apps hold 1% or more, or when
 // the split describes another window.
-let byAppNote = snapshot.surfaceShares?.value ?? "not shown (one app, or none reported)"
+let byAppNote = snapshot.surfaceShares?.value
+    ?? "not shown (one app, none reported, or a split from another window)"
 
 // How the app's automatic refresh asks Claude Code, from the poller's own
 // record. Read only: the probe never spawns Claude Code to find out.
 let refreshMethodNote: String = {
     let record = RefreshMethodStore().load()
-    guard let executable = ClaudeExecutable.resolve() else { return "claude not found" }
+    let off = settings.refreshesUsageAutomatically ? "" : "   (automatic refresh off)"
+    guard let executable = ClaudeExecutable.resolve() else { return "claude not found" + off }
     let build = ClaudeExecutable.build(at: executable)
     switch record.method(for: build) {
     case .getUsage:
         let strikes = record.strikesBuild == build && record.strikes > 0
             ? "   (\(record.strikes) of \(RefreshMethod.strikesToFallBack) strikes)" : ""
-        return "get_usage, /usage in a pty as the fallback" + strikes
+        return "get_usage, /usage in a pty as the fallback" + strikes + off
     case .pty:
-        let reason = record.fallback.map { $0.reason.description } ?? "unknown"
-        return "/usage in a pty: \(reason); get_usage is tried again when Claude Code changes"
+        let reason = record.fallback.map {
+            "\($0.reason.description), since \(instant($0.since))"
+        } ?? "unknown"
+        return "/usage in a pty: \(reason); get_usage is tried again when Claude Code changes" + off
     }
 }()
 

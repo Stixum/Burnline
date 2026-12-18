@@ -27,16 +27,18 @@ private let answered = """
     #expect(request["skip_behaviors"] as? Bool == true)
 }
 
+/// The whole array, in order: a prompt argument would make it a model call,
+/// and a dropped `--model haiku` would make any future one dearer.
 @Test func theRequestRunsAPrintModeSessionWithNoMCPServersAndNothingSaved() {
-    let arguments = UsageRequest.arguments
-    #expect(arguments.first == "-p")
-    for flag in ["--strict-mcp-config", "--no-session-persistence", "--verbose"] {
-        #expect(arguments.contains(flag))
-    }
-    #expect(zip(arguments, arguments.dropFirst()).contains { $0 == "--input-format" && $1 == "stream-json" })
-    #expect(zip(arguments, arguments.dropFirst()).contains { $0 == "--output-format" && $1 == "stream-json" })
-    // No `--mcp-config` beside `--strict-mcp-config`: that would start servers.
-    #expect(!arguments.contains("--mcp-config"))
+    #expect(UsageRequest.arguments == [
+        "-p",
+        "--input-format", "stream-json",
+        "--output-format", "stream-json",
+        "--verbose",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+        "--model", "haiku",
+    ])
 }
 
 @Test func anAnswerWithRateLimitsIsLimits() {
@@ -90,4 +92,41 @@ private let answered = """
     """
     #expect(UsageRequest.reply(fromLine: line(noFlag)) == .malformed)
     #expect(UsageRequest.reply(fromLine: line(flagButNoLimits)) == .malformed)
+}
+
+// MARK: - Framing the stream
+
+private func bytes(_ text: String) -> Data { Data(text.utf8) }
+private let oneLine = answered.replacingOccurrences(of: "\n", with: "")
+
+@Test func anAnswerSplitAcrossReadsIsHeldUntilItsNewline() {
+    var scanner = UsageRequest.Scanner()
+    let whole = bytes(oneLine + "\n")
+    let cut = whole.count / 2
+    #expect(scanner.feed(whole.prefix(cut)) == nil)
+    #expect(scanner.feed(whole.dropFirst(cut)) == .limits)
+}
+
+@Test func hookLinesBeforeTheAnswerAreSkippedAndTheFirstAnswerWins() {
+    var scanner = UsageRequest.Scanner()
+    let hooks = #"{"type":"system","subtype":"hook_started"}"# + "\n"
+        + #"{"type":"system","subtype":"hook_response","output":"x"}"# + "\n"
+    let failed = #"{"type":"control_response","response":{"subtype":"error","request_id":"burnline-usage","error":"boom"}}"#
+    #expect(scanner.feed(bytes(hooks + oneLine + "\n" + failed + "\n")) == .limits)
+    // Answered: later bytes are neither read nor held.
+    #expect(scanner.feed(bytes(failed + "\n")) == nil)
+    #expect(scanner.reply == .limits)
+    #expect(scanner.pending.isEmpty)
+}
+
+/// A line past the limit is dropped through its newline, its tail is never
+/// read as a line of its own, and the answer after it is still found.
+@Test func anOversizeLineIsDroppedWithoutLosingTheAnswerAfterIt() {
+    var scanner = UsageRequest.Scanner()
+    let chunk = Data(repeating: UInt8(ascii: "x"), count: 1_000_000)
+    for _ in 0..<5 { #expect(scanner.feed(chunk) == nil) }
+    #expect(scanner.pending.count <= UsageRequest.Scanner.lineLimit)
+    // The oversize line's tail happens to be our answer: still not a line.
+    #expect(scanner.feed(bytes(oneLine + "\n")) == nil)
+    #expect(scanner.feed(bytes(oneLine + "\n")) == .limits)
 }

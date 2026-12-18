@@ -5,6 +5,11 @@ import Foundation
 // `ModelLimitWiringTests`. The rule is Core's (`UsageRequest`,
 // `RefreshMethod`); these check that `UsagePoller` follows it. Whitespace is
 // collapsed before matching.
+//
+// ⚠️ Tripwires, not proof. They pin spelling and order, so an edit that
+// moves a line trips them, but a change of behaviour that keeps the text
+// passes (seven did in the 2026-12-18 review). Process safety rests on the
+// live check and on reading `UsagePoller`, not on these.
 
 private func appSource(_ name: String) throws -> String {
     let root = URL(fileURLWithPath: #filePath)
@@ -54,13 +59,25 @@ private func appSource(_ name: String) throws -> String {
 }
 
 /// The group is killed while the leader is unreaped, so `-pid` cannot name a
-/// reused group.
+/// reused group, and SIGKILL goes to it every time, clean exit or not.
 @Test func theGetUsageChildIsEndedAsAGroupBeforeItIsReaped() throws {
     let poller = try appSource("UsagePoller.swift")
     #expect(poller.contains("WEXITED | WNOHANG | WNOWAIT"))
-    let group = try #require(poller.range(of: "kill(-pid, SIGTERM) if !hasExited()"))
+    let group = try #require(poller.range(
+        of: "kill(-pid, SIGTERM) await Self.pause(.seconds(1)) kill(-pid, SIGKILL) var status: Int32 = 0"))
     let reap = try #require(poller.range(of: "if waitpid(pid, &status, WNOHANG) != 0 { break }"))
     #expect(group.lowerBound < reap.lowerBound)
+}
+
+/// A pipe has no hangup, so the drain waits in `poll(2)` and is told to stop
+/// once the child is reaped, and Core frames the lines.
+@Test func theGetUsageDrainCanBeStoppedAndUsesCoresScanner() throws {
+    let poller = try appSource("UsagePoller.swift")
+    #expect(poller.contains("while !found.isStopped {"))
+    #expect(poller.contains("let n = Darwin.poll(&ready, 1, 100)"))
+    #expect(poller.contains("if let reply = scanner.feed(Data(buffer[0..<count])) { found.set(reply) }"))
+    let reaped = try #require(poller.range(of: "await endChild(pid, graceSeconds: 5) found.stop()"))
+    _ = reaped
 }
 
 @Test func theStoreHandsThePollerItsCacheStamp() throws {

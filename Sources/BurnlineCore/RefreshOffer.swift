@@ -111,10 +111,11 @@ public enum RefreshOffer: Equatable, Sendable {
     public var title: String { "Refresh automatically?" }
 
     /// What is wrong, what turning it on would do, and that nothing has been
-    /// turned on. "A brief Claude Code session" is the phrase Settings and the
-    /// Refresh control already use for the same act.
+    /// turned on. "Ask Claude Code for your usage in a brief background
+    /// session" is the phrase Settings and the Refresh control use for the
+    /// same act.
     public var detail: String {
-        let session = "Burnline can run /usage in a brief Claude Code session"
+        let session = "Burnline can ask Claude Code for your usage in a brief background session"
         let body: String
         switch self {
         case .stale:

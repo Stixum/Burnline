@@ -65,11 +65,32 @@ private let current = """
     }
 }
 
+/// 🔴 The precise figure is undocumented. Read outside the whole figure's own
+/// point (a 0 to 1 fraction, a rounding instead of a ceiling), it would move
+/// the week by more than the ceiling can, and a drop of two points opens a
+/// false re-grant. The whole figure stands.
+@Test func aOneDecimalFigureOutsideTheWholeFiguresPointIsNotRead() throws {
+    for (bad, why) in [("0.113", "a fraction"), ("12.5", "above the ceiling"),
+                       ("10.9", "more than a point below"), ("113", "a different unit")] {
+        let u = try decode("""
+        {"fetchedAtMs":1,"utilization":{"seven_day":{"utilization":12,"utilization_precise":\(bad),
+         "resets_at":"\(reset)"}}}
+        """)
+        #expect(u.sevenDay?.percent == 12, "\(why): \(bad)")
+    }
+    // Both ends of the point are in it.
+    #expect(UsageUtilization.precise(11, else: 12) == 11)
+    #expect(UsageUtilization.precise(12, else: 12) == 12)
+    // No whole figure to check against: the precise one is all there is.
+    #expect(UsageUtilization.precise(11.3, else: nil) == 11.3)
+}
+
 @Test func theSplitByAppIsReadInAnthropicsOrderWithTheWeeksReset() throws {
     let split = try #require(try decode(current).surfaceBreakdown)
     #expect(split.shares.map(\.name) == ["Claude Code", "Chats", "Cowork", "Other"])
     #expect(split.shares.map(\.percent) == [91, 7, 2, 0])
     #expect(split.resetsAt == UsageUtilization.date(from: reset))
+    #expect(split.fetchedAt == Date(timeIntervalSince1970: 1_766_000_000))
 }
 
 @Test func aSplitRowWithNoNameOrNoShareIsDroppedAlone() throws {
@@ -92,33 +113,71 @@ private let current = """
 
 // MARK: - The "By app" row
 
+private let fetched = Date(timeIntervalSince1970: 1_766_076_681)   // Thu Dec 18, 16:51:21 UTC
+
 private func split(_ shares: [(String, Double)]) -> UsageUtilization.SurfaceBreakdown {
-    .init(shares: shares.map { .init(name: $0.0, percent: $0.1) }, resetsAt: Date(timeIntervalSince1970: 0))
+    .init(shares: shares.map { .init(name: $0.0, percent: $0.1) }, resetsAt: Date(timeIntervalSince1970: 0),
+          fetchedAt: fetched)
+}
+
+private func sharesRow(_ shares: [(String, Double)]) -> Snapshot.SurfaceShares? {
+    Snapshot.SurfaceShares(split(shares), timeZone: TimeZone(identifier: "UTC")!)
 }
 
 @Test func theRowNamesTheTwoLargestAppsAndCountsTheRest() throws {
-    let row = try #require(Snapshot.SurfaceShares(split([("Claude Code", 91), ("Chats", 7),
-                                                         ("Cowork", 2), ("Other", 0)])))
+    let row = try #require(sharesRow([("Claude Code", 91), ("Chats", 7),
+                                                         ("Cowork", 2), ("Other", 0)]))
     #expect(row.value == "Claude Code 91% · Chats 7% · +1")
     #expect(row.tooltip.contains("Cowork 2%"))
     #expect(!row.tooltip.contains("Other"))
 }
 
+/// With the refresh off the split can be days old, so the tooltip dates it.
+@Test func theTooltipSaysWhenTheSplitWasFetched() throws {
+    let row = try #require(sharesRow([("Claude Code", 91), ("Chats", 9)]))
+    #expect(row.tooltip.hasPrefix("As of Thu Dec 18, 4:51 PM. "))
+}
+
+/// Equal shares keep Anthropic's order, whichever comes first.
+@Test func equalSharesKeepAnthropicsOrder() throws {
+    #expect(try #require(sharesRow([("Chats", 40), ("Claude Code", 40), ("Cowork", 20)])).value
+            == "Chats 40% · Claude Code 40% · +1")
+    #expect(try #require(sharesRow([("Claude Code", 40), ("Chats", 40), ("Cowork", 20)])).value
+            == "Claude Code 40% · Chats 40% · +1")
+}
+
+/// The names are Anthropic's and can change. Two that would not fit fall
+/// back to the leader alone, and a leader too long to fit is cut.
+@Test func longNamesFallBackToTheLeaderAlone() throws {
+    let pair = try #require(sharesRow([("Claude Code", 60), ("Claude in Chrome", 40)]))
+    #expect(pair.value == "Claude Code 60% · +1")
+    #expect(pair.tooltip.contains("Claude in Chrome 40%"))
+
+    let long = try #require(sharesRow([("Claude for Chrome Extension", 60), ("Chats", 30), ("Cowork", 10)]))
+    #expect(long.value == "Claude for Chrome E… 60% · +2")
+    for value in [pair.value, long.value] {
+        #expect(RowWidth.pair(Snapshot.SurfaceShares.label, value) <= RowWidth.plainRowBudget, "\(value)")
+    }
+    // The control: the pair it refused would not have fitted.
+    #expect(RowWidth.pair(Snapshot.SurfaceShares.label, "Claude Code 60% · Claude in Chrome 40%")
+            > RowWidth.plainRowBudget)
+}
+
 @Test func theRowRanksBySizeNotByAnthropicsOrder() throws {
-    let row = try #require(Snapshot.SurfaceShares(split([("Claude Code", 30), ("Chats", 70)])))
+    let row = try #require(sharesRow([("Claude Code", 30), ("Chats", 70)]))
     #expect(row.value == "Chats 70% · Claude Code 30%")
 }
 
 /// One app at 100% is not a split.
 @Test func oneAppAloneIsNoRow() {
-    #expect(Snapshot.SurfaceShares(split([("Claude Code", 100), ("Chats", 0)])) == nil)
-    #expect(Snapshot.SurfaceShares(split([("Claude Code", 99.6), ("Chats", 0.4)])) == nil)
-    #expect(Snapshot.SurfaceShares(split([])) == nil)
+    #expect(sharesRow([("Claude Code", 100), ("Chats", 0)]) == nil)
+    #expect(sharesRow([("Claude Code", 99.6), ("Chats", 0.4)]) == nil)
+    #expect(sharesRow([]) == nil)
 }
 
 @Test func theWidestSurfaceRowFitsThePopover() throws {
-    let row = try #require(Snapshot.SurfaceShares(split([("Claude Code", 50), ("Cowork", 30),
-                                                         ("Chats", 10), ("Other", 10)])))
+    let row = try #require(sharesRow([("Claude Code", 50), ("Cowork", 30),
+                                                         ("Chats", 10), ("Other", 10)]))
     #expect(row.value == "Claude Code 50% · Cowork 30% · +2")
     #expect(RowWidth.pair(Snapshot.SurfaceShares.label, row.value) <= RowWidth.plainRowBudget)
 }
@@ -128,8 +187,9 @@ private func split(_ shares: [(String, Double)]) -> UsageUtilization.SurfaceBrea
                         now: Date(timeIntervalSince1970: 1000))
     let shares = [UsageUtilization.SurfaceBreakdown.Share(name: "Claude Code", percent: 80),
                   .init(name: "Chats", percent: 20)]
-    let same = UsageUtilization.SurfaceBreakdown(shares: shares, resetsAt: window.end.addingTimeInterval(0.5))
-    let ended = UsageUtilization.SurfaceBreakdown(shares: shares, resetsAt: window.start)
+    let same = UsageUtilization.SurfaceBreakdown(shares: shares, resetsAt: window.end.addingTimeInterval(0.5),
+                                                 fetchedAt: window.now)
+    let ended = UsageUtilization.SurfaceBreakdown(shares: shares, resetsAt: window.start, fetchedAt: window.now)
     #expect(SnapshotBuilder.surfaceShares(same, in: window) != nil)
     #expect(SnapshotBuilder.surfaceShares(ended, in: window) == nil)
     #expect(SnapshotBuilder.surfaceShares(nil, in: window) == nil)

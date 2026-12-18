@@ -650,8 +650,8 @@ final class UsageStore {
     }
 
     /// True while a manual check is running, so the button can say so. A poll
-    /// takes roughly half a minute; without feedback it looks like nothing
-    /// happened.
+    /// takes a few seconds, or roughly half a minute on the `/usage` fallback;
+    /// without feedback it looks like nothing happened.
     private(set) var isPolling = false
 
     /// Refresh the anchor right now, because the user asked.
