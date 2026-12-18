@@ -535,7 +535,7 @@ final class UsageStore {
         defer { isPolling = false }
 
         let before = utilizationStore.load()?.fetchedAt
-        let outcome = await poller.poll()
+        let outcome = await poller.poll(cacheStamp: { utilizationStore.load()?.fetchedAt })
 
         switch outcome {
         case let .skippedSignedOut(kind):
@@ -854,7 +854,8 @@ final class UsageStore {
                                          extraUsage: utilization?.extraUsage,
                                          planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                          reportedWindowStart: utilization?.weeklyWindowStart,
-                                         trustedProvenAt: resolution.trustedProvenAt)
+                                         trustedProvenAt: resolution.trustedProvenAt,
+                                         surfaceBreakdown: utilization?.surfaceBreakdown)
 
         // Before the observation feed's guards: the evaluation must run on
         // every rebuild, and the block below returns early.

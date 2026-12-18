@@ -26,7 +26,8 @@ public enum SnapshotBuilder {
                              extraUsage: UsageUtilization.ExtraUsage? = nil,
                              planCredit: PlanCredit? = nil,
                              reportedWindowStart: UsageUtilization.ReportedWindowStart? = nil,
-                             trustedProvenAt: TimeInterval? = nil) -> Snapshot {
+                             trustedProvenAt: TimeInterval? = nil,
+                             surfaceBreakdown: UsageUtilization.SurfaceBreakdown? = nil) -> Snapshot {
 
         // A capture pins the window exactly: its resets_at IS the boundary, so
         // no user-configured schedule is involved.
@@ -144,8 +145,19 @@ public enum SnapshotBuilder {
             // The user's own clock, like the re-grant row: an instant they lived through.
             extraUsage: extraUsage.flatMap { Snapshot.ExtraUsageRow($0, now: now, timeZone: .current) },
             planCredit: planCredit,
-            windowStartCheck: windowStartCheck
+            windowStartCheck: windowStartCheck,
+            surfaceShares: surfaceShares(surfaceBreakdown, in: window)
         )
+    }
+
+    /// The split, only for the window it was reported beside: a fetch from
+    /// the week that just ended describes that week, not this one.
+    static func surfaceShares(_ breakdown: UsageUtilization.SurfaceBreakdown?,
+                              in window: Window) -> Snapshot.SurfaceShares? {
+        guard let breakdown,
+              abs(breakdown.resetsAt.timeIntervalSince(window.end)) <= RateLimitHighWater.sameWindowTolerance
+        else { return nil }
+        return Snapshot.SurfaceShares(breakdown)
     }
 
     /// How far Anthropic's reported start may sit from the 168-hour rule and

@@ -217,6 +217,12 @@ struct PopoverView: View {
             if let scoped = snapshot.scopedWeekly {
                 scopedRow(scoped)
             }
+            // Anthropic's split of the week across its apps, only when two or
+            // more hold a share. Words and the rule are `Snapshot.SurfaceShares`.
+            if let shares = snapshot.surfaceShares {
+                row(Snapshot.SurfaceShares.label, shares.value)
+                    .help(shares.tooltip)
+            }
             // Extra usage, on or paused by Anthropic. Every string and the
             // shape come from `Snapshot.ExtraUsageRow`; this only draws it.
             if let extra = snapshot.extraUsage {

@@ -13,8 +13,11 @@ import Foundation
 /// 30s while a desktop session burns quota and never publishes. Measured
 /// 2026-08-12: the bar sat on a stale 75% for 2h18m against a true 76%.
 ///
-/// `/usage` refreshes `~/.claude.json` and costs **no model tokens** — verified
-/// by pty sessions that produced no transcript and no assistant turns.
+/// A refresh rewrites `~/.claude.json` and leaves no transcript and no
+/// assistant turn. `get_usage` (`UsageRequest`, the first method) makes no
+/// model request at all; the pty `/usage` fallback makes one small Haiku
+/// `quota_check` request per run (measured 2026-12-18), which is not the
+/// "no model tokens" this comment used to claim.
 public enum PollDecision {
     /// Never let the anchor reach the age at which the UI calls it stale.
     ///

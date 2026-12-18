@@ -162,7 +162,8 @@ let snapshot = SnapshotBuilder.build(cache: cache, settings: settings,
                                      extraUsage: utilization?.extraUsage,
                                      planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                      reportedWindowStart: utilization?.weeklyWindowStart,
-                                     trustedProvenAt: resolution.trustedProvenAt)
+                                     trustedProvenAt: resolution.trustedProvenAt,
+                                     surfaceBreakdown: utilization?.surfaceBreakdown)
 
 // The per-model weekly limit, read off the SNAPSHOT rather than off the
 // `cachedUsageUtilization` block it came from. It is the row the popover
@@ -177,6 +178,26 @@ let scopedNote = snapshot.scopedWeekly.map {
 // app is handed, never what the source holds. Figures only, never JSON.
 let extraUsageNote = snapshot.extraUsage.map { "\($0.value)   (\($0.style))" } ?? "none"
 let planCreditNote = snapshot.planCredit?.settingsLine ?? "none"
+// Off the SNAPSHOT too: nil when fewer than two apps hold 1% or more, or when
+// the split describes another window.
+let byAppNote = snapshot.surfaceShares?.value ?? "not shown (one app, or none reported)"
+
+// How the app's automatic refresh asks Claude Code, from the poller's own
+// record. Read only: the probe never spawns Claude Code to find out.
+let refreshMethodNote: String = {
+    let record = RefreshMethodStore().load()
+    guard let executable = ClaudeExecutable.resolve() else { return "claude not found" }
+    let build = ClaudeExecutable.build(at: executable)
+    switch record.method(for: build) {
+    case .getUsage:
+        let strikes = record.strikesBuild == build && record.strikes > 0
+            ? "   (\(record.strikes) of \(RefreshMethod.strikesToFallBack) strikes)" : ""
+        return "get_usage, /usage in a pty as the fallback" + strikes
+    case .pty:
+        let reason = record.fallback.map { $0.reason.description } ?? "unknown"
+        return "/usage in a pty: \(reason); get_usage is tried again when Claude Code changes"
+    }
+}()
 
 // Off the SNAPSHOT: the check is `SnapshotBuilder`'s, and the probe only
 // words it. A disagreement is shown here and nowhere else.
@@ -276,11 +297,13 @@ Burnline probe
   read from        \(sourcesNote)\(scopedNote)
   extra usage      \(extraUsageNote)
   plan credit      \(planCreditNote)
+  by app           \(byAppNote)
   dated by         \(datingNote)
   high water       \(highWaterNote)
   allowance epoch  \(epochNote)
   source           \(describeSource(snapshot.source))
   poll anchor      \(pollAnchorNote)
+  refresh method   \(refreshMethodNote)
   auto schedule    \(snapshot.isScheduleAutomatic)
   scanned          \(cache.files.count) files
   cold scan        \(String(format: "%.2f", elapsed))s   (empty cache, reads every retained file)
