@@ -71,8 +71,18 @@ build_products() {
   # 1.6.7 executable under a 1.6.8 Info.plist: universal, signed, notarized,
   # and none of the release's code in it. Every gate passed.
   PRODUCTS=$(swift build "${flags[@]}" --show-bin-path)
+  # An empty answer would make the paths below absolute ("/Burnline").
+  if [ -z "${PRODUCTS}" ]; then
+    echo "!!! SwiftPM gave no bin path. Refusing to build without knowing where the products go." >&2
+    echo "${REMEDY}" >&2
+    exit 1
+  fi
   rm -f "${PRODUCTS}/${APP_NAME}" "${PRODUCTS}/BurnlineStatusline"
-  marker=$(mktemp "${TMPDIR:-/tmp}/burnline-build.XXXXXX")
+  # Under .build, one fixed name: a refusal or a failed build leaves at most
+  # this one file behind, where nothing else looks.
+  mkdir -p .build
+  marker=".build/burnline-build-marker"
+  : > "${marker}"
   # File times can be coarser than a fast build; start strictly after the marker.
   sleep 1
   swift build "${flags[@]}" --product "${APP_NAME}"

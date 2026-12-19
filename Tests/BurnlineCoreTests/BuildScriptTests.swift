@@ -12,14 +12,16 @@ private let buildScript = URL(fileURLWithPath: #filePath)
 /// A stand-in for SwiftPM. `--show-bin-path` prints `$FAKE_BIN`. A build of a
 /// product writes it into `$FAKE_OUT` (default `$FAKE_BIN`) only when it is
 /// missing, the way SwiftPM skips an up-to-date product; `FAKE_MODE=nothing`
-/// writes nothing at all.
+/// writes nothing at all, and `FAKE_SKIP` names one product it never writes.
 private let fakeSwift = """
 #!/bin/bash
 for a in "$@"; do [ "$a" = "--show-bin-path" ] && { echo "$FAKE_BIN"; exit 0; }; done
 [ "${FAKE_MODE:-}" = nothing ] && exit 0
 out="${FAKE_OUT:-$FAKE_BIN}"; prev=""
 for a in "$@"; do
-  if [ "$prev" = "--product" ]; then mkdir -p "$out"; [ -f "$out/$a" ] || echo built > "$out/$a"; fi
+  if [ "$prev" = "--product" ] && [ "$a" != "${FAKE_SKIP:-}" ]; then
+    mkdir -p "$out"; [ -f "$out/$a" ] || echo built > "$out/$a"
+  fi
   prev="$a"
 done
 exit 0
@@ -105,6 +107,40 @@ private let remedy = "remove .build and run the build again"
     #expect(result.status == 1)
     #expect(result.message.contains("was not built"))
     #expect(result.message.contains(remedy))
+}
+
+/// The helper is gated on its own, not only behind the app: a build that
+/// wrote the app but left the old helper is refused.
+@Test func aBuildThatSkippedTheHelperIsRefused() throws {
+    let result = try run("build_products",
+                         environment: ["FAKE_BIN": "$ROOT/.build/out/Products/Release",
+                                       "FAKE_SKIP": "BurnlineStatusline"],
+                         staleDirectory: ".build/out/Products/Release")
+    defer { try? FileManager.default.removeItem(at: result.root) }
+    #expect(result.status == 1)
+    #expect(result.message.contains("BurnlineStatusline was not built"))
+    #expect(!result.message.contains("Release/Burnline was not built"))
+}
+
+/// An empty bin path is refused before anything is deleted or built.
+@Test func anEmptyBinPathIsRefused() throws {
+    let result = try run("build_products", environment: ["FAKE_BIN": ""])
+    defer { try? FileManager.default.removeItem(at: result.root) }
+    #expect(result.status == 1)
+    #expect(result.message.contains("SwiftPM gave no bin path"))
+    #expect(result.message.contains(remedy))
+}
+
+/// The marker lives under `.build` with one fixed name, so a refusal leaves
+/// nothing in the temporary directory.
+@Test func aRefusalLeavesNoMarkerOutsideTheBuildDirectory() throws {
+    let result = try run("build_products",
+                         environment: ["FAKE_BIN": "$ROOT/.build/out/Products/Release", "FAKE_MODE": "nothing"])
+    defer { try? FileManager.default.removeItem(at: result.root) }
+    #expect(result.status == 1)
+    let left = try FileManager.default.contentsOfDirectory(atPath: result.root.path)
+    #expect(!left.contains { $0.hasPrefix("burnline-build") }, "\(left)")
+    #expect(FileManager.default.fileExists(atPath: result.root.appendingPathComponent(".build/burnline-build-marker").path))
 }
 
 /// The gate itself: a product no newer than the marker, or no marker at all.
