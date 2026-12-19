@@ -37,7 +37,7 @@ private struct TempDir: ~Copyable {
         let target = url.appendingPathComponent(name)
         guard let handle = try? FileHandle(forWritingTo: target) else { return }
         defer { try? handle.close() }
-        try? handle.seekToEnd()
+        _ = try? handle.seekToEnd()
         try? handle.write(contentsOf: Data(contents.utf8))
     }
     deinit { try? FileManager.default.removeItem(at: url) }

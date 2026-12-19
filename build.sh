@@ -12,13 +12,31 @@ cd "$(dirname "$0")"
 # the gate, so the same mistake fails loudly however it next comes about (a
 # renamed product, another change of output directory, a build that did
 # nothing). Positive control: the 1.6.7 binary that shipped as 1.6.8 fails it.
+#
+# Usage: require_fresh_product <product> <input>...
+# Each product is compared only with its own inputs: its target's sources and
+# those of the targets it depends on. Compared with all of `Sources/`, a release
+# that changed only the app refused the helper, which SwiftPM rightly had not
+# relinked (1.10). `BuildScriptTests` drives this function on a scratch tree.
 require_fresh_product() {
-  local product="$1" newer
+  local product="$1" newer input
+  shift
   if [ ! -f "${product}" ]; then
     echo "!!! ${product} was not built. Refusing to assemble a bundle without it." >&2
     exit 1
   fi
-  newer=$(find Sources Package.swift Package.resolved -type f -newer "${product}" -print -quit)
+  # A renamed target must not leave the gate comparing against nothing.
+  if [ "$#" -eq 0 ]; then
+    echo "!!! No inputs named for ${product}. Refusing to judge it fresh." >&2
+    exit 1
+  fi
+  for input in "$@"; do
+    if [ ! -e "${input}" ]; then
+      echo "!!! ${input}, an input of ${product}, does not exist. Refusing to judge it fresh." >&2
+      exit 1
+    fi
+  done
+  newer=$(find "$@" -type f -newer "${product}" -print -quit)
   if [ -n "${newer}" ]; then
     echo "!!! ${product} is older than ${newer}." >&2
     echo "    It is not a build of these sources. Refusing to assemble a bundle from it." >&2
@@ -54,8 +72,12 @@ assemble_bundle() {
   # 1.6.7 executable under a 1.6.8 Info.plist: universal, signed, notarized,
   # and none of the release's code in it. Every gate passed.
   PRODUCTS=$(swift build "${flags[@]}" --show-bin-path)
-  require_fresh_product "${PRODUCTS}/${APP_NAME}"
-  require_fresh_product "${PRODUCTS}/BurnlineStatusline"
+  # The inputs follow Package.swift: the app links Core and Sparkle (pinned in
+  # Package.resolved); the helper links Core alone.
+  require_fresh_product "${PRODUCTS}/${APP_NAME}" \
+    "Sources/${APP_NAME}" Sources/BurnlineCore Package.swift Package.resolved
+  require_fresh_product "${PRODUCTS}/BurnlineStatusline" \
+    Sources/BurnlineStatusline Sources/BurnlineCore
 
   echo "==> Generating icon"
   swift Tools/make-icon.swift

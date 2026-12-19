@@ -153,14 +153,66 @@ private func sharesRow(_ shares: [(String, Double)]) -> Snapshot.SurfaceShares? 
     #expect(pair.value == "Claude Code 60% · +1")
     #expect(pair.tooltip.contains("Claude in Chrome 40%"))
 
-    let long = try #require(sharesRow([("Claude for Chrome Extension", 60), ("Chats", 30), ("Cowork", 10)]))
-    #expect(long.value == "Claude for Chrome E… 60% · +2")
+    let long = try #require(sharesRow([("Claude for Chrome Extension and Desktop", 60), ("Chats", 30), ("Cowork", 10)]))
+    #expect(long.value.hasPrefix("Claude for Chrome"))
+    #expect(long.value.hasSuffix("… 60% · +2"))
+    #expect(long.tooltip.contains("Claude for Chrome Extension and Desktop 60%"))
     for value in [pair.value, long.value] {
         #expect(RowWidth.pair(Snapshot.SurfaceShares.label, value) <= RowWidth.plainRowBudget, "\(value)")
     }
     // The control: the pair it refused would not have fitted.
     #expect(RowWidth.pair(Snapshot.SurfaceShares.label, "Claude Code 60% · Claude in Chrome 40%")
             > RowWidth.plainRowBudget)
+}
+
+/// 🔴 Width, not characters. Two names of 17 characters in wide letters
+/// overflowed the row under the old character budget; two of 21 in narrow
+/// ones were cut though they fitted.
+@Test func wideNamesAreFittedByWidthNotByCharacters() throws {
+    let wide = try #require(sharesRow([("WWWWWWWWWWW", 60), ("MMMMMM", 40)]))
+    #expect(wide.value == "WWWWWWWWWWW 60% · +1")
+    #expect(RowWidth.pair(Snapshot.SurfaceShares.label, "WWWWWWWWWWW 60% · MMMMMM 40%") > RowWidth.plainRowBudget)
+
+    let narrow = try #require(sharesRow([("Claude iOS", 60), ("Little list", 40)]))
+    #expect(narrow.value == "Claude iOS 60% · Little list 40%")
+    #expect(RowWidth.pair(Snapshot.SurfaceShares.label, narrow.value) <= RowWidth.plainRowBudget)
+}
+
+/// A leader too wide alone keeps as much of its name as fits, and no more:
+/// one more character would overflow.
+@Test func aLeaderTooWideAloneKeepsTheLongestNameThatFits() throws {
+    let name = "Claude for Chrome Extension and Desktop"
+    let row = try #require(sharesRow([(name, 60), ("Chats", 30), ("Cowork", 10)]))
+    let kept = try #require(row.value.split(separator: "…").first).count
+    #expect(kept > 1)
+    #expect(RowWidth.pair(Snapshot.SurfaceShares.label, row.value) <= RowWidth.plainRowBudget)
+    let longer = name.prefix(kept + 1).trimmingCharacters(in: .whitespaces) + "… 60% · +2"
+    #expect(RowWidth.pair(Snapshot.SurfaceShares.label, longer) > RowWidth.plainRowBudget)
+    #expect(!row.value.contains(" …"))
+}
+
+/// A cut that lands just after a space drops the space: "Claude for…",
+/// never "Claude for …". The name is built so the cut must land there: the
+/// filler with " …" fits the row, the filler with " W…" does not.
+@Test func aCutNameNeverEndsInASpaceBeforeItsEllipsis() throws {
+    let label = Snapshot.SurfaceShares.label
+    func row(_ name: String) -> String { "\(name) 60% · +2" }
+    let filler = try #require((1...80).lazy.map { String(repeating: "a", count: $0) }.first {
+        RowWidth.pair(label, row($0 + " …")) <= RowWidth.plainRowBudget
+            && RowWidth.pair(label, row($0 + " W…")) > RowWidth.plainRowBudget
+    })
+    let shares = try #require(sharesRow([(filler + " WWWWWWWW", 60), ("Chats", 30), ("Cowork", 10)]))
+    #expect(shares.value == row(filler + "…"))
+}
+
+/// Core measures with CoreText so it needs no AppKit; the tests measure with
+/// AppKit. The two must agree, or Core fits rows to the wrong width.
+@Test func coresWidthsMatchAppKits() {
+    #expect(PopoverText.plainRowBudget == RowWidth.plainRowBudget)
+    for text in ["By app", "Claude Code 58% · Cowork 31% · +2", "WWWWWWWWWWW 60% · +1", "0000", "1111"] {
+        #expect(abs(PopoverText.width(text, digits: false) - RowWidth.width(text, .label)) < 0.01, "\(text)")
+        #expect(abs(PopoverText.width(text, digits: true) - RowWidth.width(text, .digits)) < 0.01, "\(text)")
+    }
 }
 
 @Test func theRowRanksBySizeNotByAnthropicsOrder() throws {

@@ -237,10 +237,11 @@ final class UsagePoller {
             var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             defer { close(fd); found.finish() }
             while !found.isStopped {
-                let n = Darwin.poll(&ready, 1, 100)
-                if n == 0 || (n < 0 && errno == EINTR) { continue }
+                // Both calls retry `EINTR`: a signal is not an end of file.
+                let n = ProcessGroup.retryingInterrupts { Int(Darwin.poll(&ready, 1, 100)) }
+                if n == 0 { continue }
                 guard n > 0 else { return }
-                let count = read(fd, &buffer, buffer.count)
+                let count = ProcessGroup.retryingInterrupts { read(fd, &buffer, buffer.count) }
                 guard count > 0 else { return }
                 if let reply = scanner.feed(Data(buffer[0..<count])) { found.set(reply) }
             }
@@ -275,6 +276,10 @@ final class UsagePoller {
     /// 🔴 SIGKILL goes to the group every time, a clean exit included. A
     /// descendant (a hook, a helper) can ignore SIGTERM, and a leader that
     /// exited cleanly says nothing about its descendants.
+    ///
+    /// The second between them is a ceiling, not a wait: it ends once nobody
+    /// is left to act on the SIGTERM (`ProcessGroup.hasSurvivors`), so a clean
+    /// exit no longer adds a second to every poll.
     private func endChild(_ pid: pid_t, graceSeconds: Double) async {
         func hasExited() -> Bool {
             var info = siginfo_t()
@@ -286,7 +291,11 @@ final class UsagePoller {
             guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { break }
         }
         kill(-pid, SIGTERM)
-        await Self.pause(.seconds(1))
+        let termGrace = Date().addingTimeInterval(1)
+        while ProcessGroup.hasSurvivors(ProcessGroup.members(pid), leader: pid, leaderHasExited: hasExited()),
+              Date() < termGrace {
+            await Self.pause(.milliseconds(50))
+        }
         kill(-pid, SIGKILL)
         var status: Int32 = 0
         for _ in 0..<40 {
@@ -381,7 +390,7 @@ final class UsagePoller {
             var output = Data()
             var buffer = [UInt8](repeating: 0, count: 8192)
             while true {
-                let n = read(fd, &buffer, buffer.count)
+                let n = ProcessGroup.retryingInterrupts { read(fd, &buffer, buffer.count) }
                 guard n > 0 else { break }
                 if output.count < 200_000 { output.append(contentsOf: buffer[0..<n]) }
             }
