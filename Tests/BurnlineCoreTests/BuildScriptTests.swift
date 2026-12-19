@@ -1,92 +1,137 @@
 import Testing
 import Foundation
 
-// `build.sh`'s freshness gate, driven on a scratch tree: `require_fresh_product`
-// sourced through `BURNLINE_BUILD_LIB=1`, the way `release.sh` loads it.
+// `build.sh`'s product gate, driven on a scratch tree with a fake `swift` first
+// on PATH: `build_products` and `require_fresh_product` sourced through
+// `BURNLINE_BUILD_LIB=1`, the way `release.sh` loads them.
 
 private let buildScript = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("build.sh").path
 
-/// A tree with the app's, the helper's and Core's sources, and both products,
-/// every file stamped `base`; `newer` files are stamped a minute later.
-private func gate(product: String, inputs: [String], newer: [String] = [],
-                  missing: [String] = []) throws -> (status: Int32, message: String) {
+/// A stand-in for SwiftPM. `--show-bin-path` prints `$FAKE_BIN`. A build of a
+/// product writes it into `$FAKE_OUT` (default `$FAKE_BIN`) only when it is
+/// missing, the way SwiftPM skips an up-to-date product; `FAKE_MODE=nothing`
+/// writes nothing at all.
+private let fakeSwift = """
+#!/bin/bash
+for a in "$@"; do [ "$a" = "--show-bin-path" ] && { echo "$FAKE_BIN"; exit 0; }; done
+[ "${FAKE_MODE:-}" = nothing ] && exit 0
+out="${FAKE_OUT:-$FAKE_BIN}"; prev=""
+for a in "$@"; do
+  if [ "$prev" = "--product" ]; then mkdir -p "$out"; [ -f "$out/$a" ] || echo built > "$out/$a"; fi
+  prev="$a"
+done
+exit 0
+"""
+
+private struct Run { let status: Int32; let message: String; let root: URL }
+
+/// Runs `command` after sourcing build.sh in a fresh tree. `stale` products
+/// are written first into `staleDirectory` (relative to the tree), dated a
+/// day ago: the previous build's output.
+private func run(_ command: String, environment: [String: String] = [:],
+                 staleDirectory: String? = nil) throws -> Run {
     let root = FileManager.default.temporaryDirectory
         .appendingPathComponent("burnline-gate-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: root) }
-    let files = ["Sources/Burnline/App.swift", "Sources/BurnlineStatusline/main.swift",
-                 "Sources/BurnlineCore/Core.swift", "Package.swift", "Package.resolved",
-                 "products/Burnline", "products/BurnlineStatusline"]
-    for file in files where !missing.contains(file) {
-        let url = root.appendingPathComponent(file)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try Data().write(to: url)
-        let stamp = Date(timeIntervalSince1970: newer.contains(file) ? 1_800_000_060 : 1_800_000_000)
-        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
+    let tools = root.appendingPathComponent("tools")
+    try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+    let swift = tools.appendingPathComponent("swift")
+    try fakeSwift.write(to: swift, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swift.path)
+    if let staleDirectory {
+        let directory = root.appendingPathComponent(staleDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for product in ["Burnline", "BurnlineStatusline"] {
+            let url = directory.appendingPathComponent(product)
+            try Data("old".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-86_400)],
+                                                  ofItemAtPath: url.path)
+        }
     }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/bash")
     process.currentDirectoryURL = root
-    let quoted = ([product] + inputs).map { "'\($0)'" }.joined(separator: " ")
+    var env = ["PATH": "\(tools.path):/usr/bin:/bin", "TMPDIR": root.path + "/"]
+    for (key, value) in environment { env[key] = value.replacingOccurrences(of: "$ROOT", with: root.path) }
+    process.environment = env
     // `$0` is "gate" so the script's `cd "$(dirname "$0")"` stays in the tree.
-    process.arguments = ["-c", "BURNLINE_BUILD_LIB=1 source '\(buildScript)'; require_fresh_product \(quoted)",
-                         "gate"]
+    process.arguments = ["-c", "BURNLINE_BUILD_LIB=1 source '\(buildScript)'; \(command)", "gate"]
     let errors = Pipe()
     process.standardError = errors
     process.standardOutput = FileHandle.nullDevice
     try process.run()
-    process.waitUntilExit()
     let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    return (process.terminationStatus, message)
+    process.waitUntilExit()
+    return Run(status: process.terminationStatus, message: message, root: root)
 }
 
-private let appInputs = ["Sources/Burnline", "Sources/BurnlineCore", "Package.swift", "Package.resolved"]
-private let helperInputs = ["Sources/BurnlineStatusline", "Sources/BurnlineCore"]
+private let remedy = "remove .build and run the build again"
 
-/// 🔴 The 1.10 stop: an app-only change leaves the helper unlinked and older
-/// than the app's sources, and that is no reason to refuse it.
-@Test func aHelperIsNotRefusedForAChangeToTheAppAlone() throws {
-    let result = try gate(product: "products/BurnlineStatusline", inputs: helperInputs,
-                          newer: ["Sources/Burnline/App.swift", "products/Burnline"])
+/// 🔴 The 1.10 stop, and the comment-only edit, `touch`, or checkout back to
+/// built content: SwiftPM skips a product it thinks is current, so it keeps
+/// the previous build's date. Deleted first, it is rebuilt and accepted.
+@Test func aProductSwiftPMWouldNotRelinkIsRebuiltAndAccepted() throws {
+    let result = try run("build_products",
+                         environment: ["FAKE_BIN": "$ROOT/.build/out/Products/Release"],
+                         staleDirectory: ".build/out/Products/Release")
+    defer { try? FileManager.default.removeItem(at: result.root) }
     #expect(result.status == 0, "\(result.message)")
+    for product in ["Burnline", "BurnlineStatusline"] {
+        let path = result.root.appendingPathComponent(".build/out/Products/Release/\(product)").path
+        #expect((try? String(contentsOfFile: path, encoding: .utf8)) == "built\n", "\(product)")
+    }
 }
 
-/// The control, the 1.6.8 class: a product older than its own sources is refused.
-@Test func anAppOlderThanItsOwnSourcesIsRefused() throws {
-    let result = try gate(product: "products/Burnline", inputs: appInputs,
-                          newer: ["Sources/Burnline/App.swift"])
+/// The 1.6.8 class: the bin path names an old directory holding the previous
+/// release while the build writes elsewhere. Nothing this build wrote is
+/// there, so it is refused, with the remedy.
+@Test func aProductFromAnOldBinPathIsRefused() throws {
+    let result = try run("build_products",
+                         environment: ["FAKE_BIN": "$ROOT/.build/apple/Products/Release",
+                                       "FAKE_OUT": "$ROOT/.build/out/Products/Release"],
+                         staleDirectory: ".build/apple/Products/Release")
+    defer { try? FileManager.default.removeItem(at: result.root) }
     #expect(result.status == 1)
-    #expect(result.message.contains("is older than Sources/Burnline/App.swift"))
+    #expect(result.message.contains("Burnline was not built"))
+    #expect(result.message.contains(remedy))
 }
 
-@Test func aHelperOlderThanCoreIsRefused() throws {
-    let result = try gate(product: "products/BurnlineStatusline", inputs: helperInputs,
-                          newer: ["Sources/BurnlineCore/Core.swift"])
+@Test func aBuildThatWroteNothingIsRefused() throws {
+    let result = try run("build_products",
+                         environment: ["FAKE_BIN": "$ROOT/.build/out/Products/Release", "FAKE_MODE": "nothing"],
+                         staleDirectory: ".build/out/Products/Release")
+    defer { try? FileManager.default.removeItem(at: result.root) }
     #expect(result.status == 1)
-    #expect(result.message.contains("is older than Sources/BurnlineCore/Core.swift"))
+    #expect(result.message.contains("was not built"))
+    #expect(result.message.contains(remedy))
 }
 
-@Test func theGateRefusesAMissingProductOrInput() throws {
-    let product = try gate(product: "products/Burnline", inputs: appInputs, missing: ["products/Burnline"])
-    #expect(product.status == 1)
-    #expect(product.message.contains("was not built"))
+/// The gate itself: a product no newer than the marker, or no marker at all.
+@Test func theGateRefusesAProductOlderThanTheBuildOrWithoutAMarker() throws {
+    let older = try run("""
+        touch -t 202601010000 product; touch -t 202601010001 marker; require_fresh_product product marker
+        """)
+    defer { try? FileManager.default.removeItem(at: older.root) }
+    #expect(older.status == 1)
+    #expect(older.message.contains("product is older than this build"))
+    #expect(older.message.contains(remedy))
 
-    let input = try gate(product: "products/Burnline", inputs: appInputs + ["Sources/Renamed"])
-    #expect(input.status == 1)
-    #expect(input.message.contains("Sources/Renamed, an input of"))
+    let unmarked = try run("touch product; require_fresh_product product")
+    defer { try? FileManager.default.removeItem(at: unmarked.root) }
+    #expect(unmarked.status == 1)
+    #expect(unmarked.message.contains("No build marker"))
 
-    let none = try gate(product: "products/Burnline", inputs: [])
-    #expect(none.status == 1)
-    #expect(none.message.contains("No inputs named"))
+    let newer = try run("""
+        touch -t 202601010000 marker; touch -t 202601010001 product; require_fresh_product product marker
+        """)
+    defer { try? FileManager.default.removeItem(at: newer.root) }
+    #expect(newer.status == 0, "\(newer.message)")
 }
 
-/// What `assemble_bundle` passes: the app with Core and the package files,
-/// the helper with Core alone.
-@Test func theBuildScriptGivesEachProductItsOwnInputs() throws {
+/// `assemble_bundle` builds through `build_products`, never on its own.
+@Test func theBundleIsAssembledFromBuildProducts() throws {
     let script = try String(contentsOfFile: buildScript, encoding: .utf8)
         .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    #expect(script.contains(#"require_fresh_product "${PRODUCTS}/${APP_NAME}" \ "Sources/${APP_NAME}" Sources/BurnlineCore Package.swift Package.resolved"#))
-    #expect(script.contains(#"require_fresh_product "${PRODUCTS}/BurnlineStatusline" \ Sources/BurnlineStatusline Sources/BurnlineCore"#))
+    #expect(script.contains("assemble_bundle() { build_products echo \"==> Generating icon\""))
 }

@@ -222,6 +222,10 @@ struct PopoverView: View {
             if let shares = snapshot.surfaceShares {
                 row(Snapshot.SurfaceShares.label, shares.value)
                     .help(shares.tooltip)
+                    // One element, read with every name whole.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Snapshot.SurfaceShares.label)
+                    .accessibilityValue(shares.spokenValue)
             }
             // Extra usage, on or paused by Anthropic. Every string and the
             // shape come from `Snapshot.ExtraUsageRow`; this only draws it.

@@ -20,6 +20,11 @@ import Darwin
     #expect(ProcessGroup.hasSurvivors([500], leader: 500, leaderHasExited: false))
 }
 
+/// An unreadable list comes back empty; a live leader still gets its grace.
+@Test func aLiveLeaderIsASurvivorEvenWhenTheListCannotBeRead() {
+    #expect(ProcessGroup.hasSurvivors([], leader: 500, leaderHasExited: false))
+}
+
 /// The list the rule reads: an exited, unreaped leader is still listed, and
 /// so is a child it left behind, until the group kill.
 @Test func aProcessGroupIsListedWithItsExitedLeaderAndItsChild() throws {
@@ -75,5 +80,14 @@ import Darwin
     var calls = 0
     let result = ProcessGroup.retryingInterrupts({ calls += 1; return -1 }, error: { EBADF })
     #expect(result == -1)
+    #expect(calls == 1)
+}
+
+/// Zero is an end of file, not a failure: returned after one call, even with
+/// a stale `EINTR` left in `errno`.
+@Test func anEndOfFileIsReturnedAtOnce() {
+    var calls = 0
+    let result = ProcessGroup.retryingInterrupts({ calls += 1; return 0 }, error: { EINTR })
+    #expect(result == 0)
     #expect(calls == 1)
 }

@@ -31,6 +31,13 @@ extension Snapshot {
         public let value: String
         /// When, every share, and what the figures are.
         public let tooltip: String
+        /// Every share with its whole name, for VoiceOver: the row's value
+        /// may cut the leader's name and count the rest.
+        /// `voiceOverHearsEveryNameUncut`.
+        public let spokenValue: String
+
+        /// The most of a name the row ever tries to keep.
+        static let longestCut = 64
 
         /// Nil when fewer than two shares round to 1% or more.
         public init?(_ breakdown: UsageUtilization.SurfaceBreakdown, timeZone: TimeZone) {
@@ -64,6 +71,7 @@ extension Snapshot {
             formatter.timeZone = timeZone
             formatter.dateFormat = "EEE MMM d, h:mm a"
             let all = ranked.map { "\($0.name) \($0.whole)%" }.joined(separator: ", ")
+            spokenValue = all
             tooltip = "As of \(formatter.string(from: breakdown.fetchedAt)). "
                 + "Share of this week's use by app, from Anthropic: \(all). "
                 + "Burnline's own counts see only Claude Code on this Mac; "
@@ -81,7 +89,9 @@ extension Snapshot {
             func cut(_ kept: Int) -> String {
                 name.prefix(kept).trimmingCharacters(in: .whitespaces) + "…"
             }
-            var kept = name.count - 1
+            // Capped: each try measures a line, and a name thousands of
+            // characters long cost seconds on the main actor uncut (#9 review).
+            var kept = min(name.count - 1, Self.longestCut)
             while kept > 1, !fits(row(cut(kept))) { kept -= 1 }
             return row(cut(kept))
         }

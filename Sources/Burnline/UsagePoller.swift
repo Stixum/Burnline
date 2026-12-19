@@ -237,9 +237,11 @@ final class UsagePoller {
             var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             defer { close(fd); found.finish() }
             while !found.isStopped {
-                // Both calls retry `EINTR`: a signal is not an end of file.
-                let n = ProcessGroup.retryingInterrupts { Int(Darwin.poll(&ready, 1, 100)) }
-                if n == 0 { continue }
+                // An interrupted `poll` goes round the loop, past the stop
+                // check; an interrupted `read` is retried. A signal is not an
+                // end of file.
+                let n = Darwin.poll(&ready, 1, 100)
+                if n == 0 || (n < 0 && errno == EINTR) { continue }
                 guard n > 0 else { return }
                 let count = ProcessGroup.retryingInterrupts { read(fd, &buffer, buffer.count) }
                 guard count > 0 else { return }
@@ -292,8 +294,12 @@ final class UsagePoller {
         }
         kill(-pid, SIGTERM)
         let termGrace = Date().addingTimeInterval(1)
-        while ProcessGroup.hasSurvivors(ProcessGroup.members(pid), leader: pid, leaderHasExited: hasExited()),
-              Date() < termGrace {
+        while Date() < termGrace {
+            // The leader first: read the other way round, a leader exiting
+            // between the two reads would be judged on a list taken before.
+            let leaderHasExited = hasExited()
+            guard ProcessGroup.hasSurvivors(ProcessGroup.members(pid), leader: pid,
+                                            leaderHasExited: leaderHasExited) else { break }
             await Self.pause(.milliseconds(50))
         }
         kill(-pid, SIGKILL)

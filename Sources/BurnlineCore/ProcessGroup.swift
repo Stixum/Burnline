@@ -15,8 +15,9 @@ public enum ProcessGroup {
         return buffer.prefix(Int(bytes) / MemoryLayout<pid_t>.size).filter { $0 > 0 }
     }
 
-    /// True while anyone in the group could still act on the SIGTERM: any
-    /// member but the leader, or the leader itself while it has not exited.
+    /// True while anyone in the group could still act on the SIGTERM: the
+    /// leader while it has not exited, whatever the list says, or any other
+    /// member. An unreadable list (empty) never cuts a live leader's grace.
     ///
     /// 🔴 The wait between the group's SIGTERM and its SIGKILL ends as soon as
     /// this is false. A session that exits cleanly leaves only its unreaped
@@ -24,14 +25,15 @@ public enum ProcessGroup {
     /// that ignores SIGTERM still gets the full second, then the SIGKILL.
     /// `aCleanlyExitedGroupHasNoSurvivors`, `aChildLeftInTheGroupIsASurvivor`.
     public static func hasSurvivors(_ members: [pid_t], leader: pid_t, leaderHasExited: Bool) -> Bool {
-        members.contains { $0 != leader || !leaderHasExited }
+        !leaderHasExited || members.contains { $0 != leader }
     }
 
     /// Repeats a system call while it fails with `EINTR`.
     ///
-    /// 🔴 A signal landing during `read(2)` or `poll(2)` makes it return -1
-    /// with `EINTR`; taken as an end of file, it ended a drain early and lost
-    /// the answer behind it. `anInterruptedCallIsRetried`.
+    /// 🔴 A signal landing during `read(2)` makes it return -1 with `EINTR`;
+    /// taken as an end of file, it ended a drain early and lost the answer
+    /// behind it. `anInterruptedCallIsRetried`. (`poll(2)` in the `get_usage`
+    /// drain handles its own `EINTR`, so the drain's stop check runs between.)
     public static func retryingInterrupts(_ call: () -> Int) -> Int {
         retryingInterrupts(call, error: { errno })
     }
