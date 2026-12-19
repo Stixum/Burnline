@@ -59,13 +59,22 @@ private func appSource(_ name: String) throws -> String {
 }
 
 /// The group is killed while the leader is unreaped, so `-pid` cannot name a
-/// reused group, and SIGKILL goes to it every time, clean exit or not.
+/// reused group, and SIGKILL goes to it every time, clean exit or not. The
+/// second between SIGTERM and SIGKILL ends once nobody is left to act on it.
 @Test func theGetUsageChildIsEndedAsAGroupBeforeItIsReaped() throws {
     let poller = try appSource("UsagePoller.swift")
     #expect(poller.contains("WEXITED | WNOHANG | WNOWAIT"))
-    let group = try #require(poller.range(
-        of: "kill(-pid, SIGTERM) await Self.pause(.seconds(1)) kill(-pid, SIGKILL) var status: Int32 = 0"))
+    let term: String = "kill(-pid, SIGTERM) let termGrace = Date().addingTimeInterval(1) while Date() < termGrace {"
+    let wait: String = [
+        "let leaderHasExited = hasExited()",
+        "guard ProcessGroup.hasSurvivors(ProcessGroup.members(pid), leader: pid,",
+        "leaderHasExited: leaderHasExited) else { break }",
+        "await Self.pause(.milliseconds(50)) } kill(-pid, SIGKILL) var status: Int32 = 0",
+    ].joined(separator: " ")
+    let started = try #require(poller.range(of: term))
+    let group = try #require(poller.range(of: wait))
     let reap = try #require(poller.range(of: "if waitpid(pid, &status, WNOHANG) != 0 { break }"))
+    #expect(started.lowerBound < group.lowerBound)
     #expect(group.lowerBound < reap.lowerBound)
 }
 
@@ -74,7 +83,8 @@ private func appSource(_ name: String) throws -> String {
 @Test func theGetUsageDrainCanBeStoppedAndUsesCoresScanner() throws {
     let poller = try appSource("UsagePoller.swift")
     #expect(poller.contains("while !found.isStopped {"))
-    #expect(poller.contains("let n = Darwin.poll(&ready, 1, 100)"))
+    #expect(poller.contains("let n = Darwin.poll(&ready, 1, 100) if n == 0 || (n < 0 && errno == EINTR) { continue }"))
+    #expect(poller.contains("let count = ProcessGroup.retryingInterrupts { read(fd, &buffer, buffer.count) }"))
     #expect(poller.contains("if let reply = scanner.feed(Data(buffer[0..<count])) { found.set(reply) }"))
     let reaped = try #require(poller.range(of: "await endChild(pid, graceSeconds: 5) found.stop()"))
     _ = reaped
@@ -87,5 +97,18 @@ private func appSource(_ name: String) throws -> String {
 
 @Test func thePopoverDrawsTheSplitByAppFromTheSnapshot() throws {
     let popover = try appSource("PopoverView.swift")
-    #expect(popover.contains("if let shares = snapshot.surfaceShares { row(Snapshot.SurfaceShares.label, shares.value) .help(shares.tooltip) }"))
+    #expect(popover.contains("if let shares = snapshot.surfaceShares { row(Snapshot.SurfaceShares.label, shares.value) .help(shares.tooltip)"))
+    // One element for VoiceOver, with every name whole.
+    let spoken: String = [
+        ".help(shares.tooltip) // One element, read with every name whole.",
+        ".accessibilityElement(children: .ignore) .accessibilityLabel(Snapshot.SurfaceShares.label)",
+        ".accessibilityValue(shares.spokenValue) }",
+    ].joined(separator: " ")
+    #expect(popover.contains(spoken))
+}
+
+/// The pty drain retries `EINTR` too: a signal is not the end of the output.
+@Test func thePtyDrainRetriesAnInterruptedRead() throws {
+    let poller = try appSource("UsagePoller.swift")
+    #expect(poller.contains("let n = ProcessGroup.retryingInterrupts { read(fd, &buffer, buffer.count) } guard n > 0 else { break }"))
 }

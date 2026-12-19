@@ -18,20 +18,26 @@ extension Snapshot {
         /// names against the row's 248pt.
         public static let label = "By app"
 
-        /// The two leading names, together, at most this many characters:
-        /// "Claude Code" and "Cowork" (17) measure 240pt of the 248pt row.
-        /// Past it the row names the leader alone and counts the rest.
-        public static let pairNameBudget = 17
-        /// A leader's name alone, at most this many characters with its "…".
-        /// The names are Anthropic's (`display_name`) and can change.
-        public static let soloNameBudget = 20
-
         /// The two largest shares, then a count of the rest, or the largest
-        /// alone when two names would not fit the popover's 248pt plain row.
-        /// `theWidestSurfaceRowFitsThePopover`, `longNamesFallBackToTheLeaderAlone`.
+        /// alone when two would not fit the popover's 248pt plain row.
+        ///
+        /// 🔴 Fitted by rendered width (`PopoverText.rowWidth`), never by a
+        /// count of characters. The names are Anthropic's (`display_name`)
+        /// and can change; a character budget let wide letters overflow the
+        /// row and cut narrow names that fitted. A leader too wide even alone
+        /// is cut, with "…", to the longest that fits.
+        /// `theWidestSurfaceRowFitsThePopover`, `longNamesFallBackToTheLeaderAlone`,
+        /// `wideNamesAreFittedByWidthNotByCharacters`.
         public let value: String
         /// When, every share, and what the figures are.
         public let tooltip: String
+        /// Every share with its whole name, for VoiceOver: the row's value
+        /// may cut the leader's name and count the rest.
+        /// `voiceOverHearsEveryNameUncut`.
+        public let spokenValue: String
+
+        /// The most of a name the row ever tries to keep.
+        static let longestCut = 64
 
         /// Nil when fewer than two shares round to 1% or more.
         public init?(_ breakdown: UsageUtilization.SurfaceBreakdown, timeZone: TimeZone) {
@@ -46,12 +52,17 @@ extension Snapshot {
                     : $0.offset < $1.offset }
                 .map(\.element)
 
-            let pairFits = ranked[0].name.count + ranked[1].name.count <= Self.pairNameBudget
-            let lead = pairFits
-                ? ranked.prefix(2).map { "\($0.name) \($0.whole)%" }
-                : ["\(Self.capped(ranked[0].name)) \(ranked[0].whole)%"]
-            let rest = ranked.count - lead.count
-            value = (lead + (rest > 0 ? ["+\(rest)"] : [])).joined(separator: " · ")
+            func line(_ lead: [String], rest: Int) -> String {
+                (lead + (rest > 0 ? ["+\(rest)"] : [])).joined(separator: " · ")
+            }
+            let pair = line(ranked.prefix(2).map { "\($0.name) \($0.whole)%" }, rest: ranked.count - 2)
+            if Self.fits(pair) {
+                value = pair
+            } else {
+                value = Self.longestFitting(ranked[0].name) { name in
+                    line(["\(name) \(ranked[0].whole)%"], rest: ranked.count - 1)
+                }
+            }
 
             // `en_US_POSIX` and the date in the format, as the extra-usage row
             // does: with the refresh off the split can be days old.
@@ -60,14 +71,29 @@ extension Snapshot {
             formatter.timeZone = timeZone
             formatter.dateFormat = "EEE MMM d, h:mm a"
             let all = ranked.map { "\($0.name) \($0.whole)%" }.joined(separator: ", ")
+            spokenValue = all
             tooltip = "As of \(formatter.string(from: breakdown.fetchedAt)). "
                 + "Share of this week's use by app, from Anthropic: \(all). "
                 + "Burnline's own counts see only Claude Code on this Mac; "
                 + "this split is account-wide."
         }
 
-        static func capped(_ name: String) -> String {
-            name.count <= soloNameBudget ? name : name.prefix(soloNameBudget - 1) + "…"
+        static func fits(_ value: String) -> Bool {
+            PopoverText.rowWidth(label, value) <= PopoverText.plainRowBudget
+        }
+
+        /// `name` whole if its row fits, else the longest prefix with "…"
+        /// whose row fits (at least one character; no space before the "…").
+        static func longestFitting(_ name: String, row: (String) -> String) -> String {
+            if fits(row(name)) { return row(name) }
+            func cut(_ kept: Int) -> String {
+                name.prefix(kept).trimmingCharacters(in: .whitespaces) + "…"
+            }
+            // Capped: each try measures a line, and a name thousands of
+            // characters long cost seconds on the main actor uncut (#9 review).
+            var kept = min(name.count - 1, Self.longestCut)
+            while kept > 1, !fits(row(cut(kept))) { kept -= 1 }
+            return row(cut(kept))
         }
     }
 }

@@ -7,46 +7,63 @@ APP="${BUILD_DIR}/${APP_NAME}.app"
 
 cd "$(dirname "$0")"
 
-# Refuses a built product that is missing or older than the sources it is
-# supposed to have been built from. The path lookup above is the fix; this is
-# the gate, so the same mistake fails loudly however it next comes about (a
-# renamed product, another change of output directory, a build that did
-# nothing). Positive control: the 1.6.7 binary that shipped as 1.6.8 fails it.
+# Refuses a built product that is missing, or that this build did not write.
+# The path lookup in `build_products` is the fix; this is the gate, so the same
+# mistake fails loudly however it next comes about (a renamed product, another
+# change of output directory, a build that did nothing). Positive control: the
+# 1.6.7 binary that shipped as 1.6.8 fails it.
+#
+# Usage: require_fresh_product <product> <marker>
+# `<marker>` is a file made after the old products were deleted and before the
+# build began; the product must be newer. Comparing products with their sources
+# refused a product SwiftPM rightly had not relinked: the helper after an
+# app-only change (1.10), or anything after a comment-only edit, a `touch`, or
+# a checkout back to built content. `BuildScriptTests` drives this.
+REMEDY="    Check \`swift build -c release --show-bin-path\`, or remove .build and run the build again."
 require_fresh_product() {
-  local product="$1" newer
-  if [ ! -f "${product}" ]; then
-    echo "!!! ${product} was not built. Refusing to assemble a bundle without it." >&2
+  local product="$1" marker="${2:-}"
+  if [ -z "${marker}" ] || [ ! -f "${marker}" ]; then
+    echo "!!! No build marker for ${product}. Refusing to judge it fresh." >&2
+    echo "${REMEDY}" >&2
     exit 1
   fi
-  newer=$(find Sources Package.swift Package.resolved -type f -newer "${product}" -print -quit)
-  if [ -n "${newer}" ]; then
-    echo "!!! ${product} is older than ${newer}." >&2
+  if [ ! -f "${product}" ]; then
+    echo "!!! ${product} was not built. Refusing to assemble a bundle without it." >&2
+    echo "${REMEDY}" >&2
+    exit 1
+  fi
+  if [ ! "${product}" -nt "${marker}" ]; then
+    echo "!!! ${product} is older than this build." >&2
     echo "    It is not a build of these sources. Refusing to assemble a bundle from it." >&2
+    echo "${REMEDY}" >&2
     exit 1
   fi
 }
 
-# Build + assemble, with no signing. Factored out so `release.sh` can produce a
-# byte-identical bundle and then apply its own stricter signing, rather than
-# duplicating these steps and drifting from them.
-assemble_bundle() {
+# Builds both products and sets PRODUCTS to the directory holding them.
+#
+# 🔴 Delete first, then build, then require each product to be newer than a
+# marker made between the two. A deleted product cannot be skipped, so SwiftPM
+# relinks it whatever changed or did not (both architectures, measured by the
+# tower's review of #9). And a product found anywhere but where this build
+# wrote is refused: the 1.6.8 directory that held the 1.6.7 binary would now
+# hold nothing, or something older than the marker.
+build_products() {
   # Universal only when releasing. Two architectures roughly doubles build time,
   # which is not worth paying on every local iteration — but shipping arm64-only
   # would hand Intel Mac users a signed, notarized DMG whose app cannot launch,
   # with nothing on screen explaining why. macOS 14 still supports 2018-2020
   # Intel machines, so "requires macOS 14" and "Apple silicon only" are not the
   # same statement.
-  local flags=(-c release)
+  local flags=(-c release) marker
   if [ "${BURNLINE_UNIVERSAL:-}" = "1" ]; then
     echo "==> Building universal release binaries (arm64 + x86_64)"
     flags+=(--arch arm64 --arch x86_64)
   else
     echo "==> Building release binaries (native arch)"
   fi
-  swift build "${flags[@]}" --product "${APP_NAME}"
-  swift build "${flags[@]}" --product BurnlineStatusline
 
-  # 🔴 Ask SwiftPM where it put them; never name the directory here. This used
+  # 🔴 Ask SwiftPM where it puts them; never name the directory here. This used
   # to hardcode .build/apple/Products/Release, which is where the old build
   # system wrote multi-arch output. When SwiftPM's default build system changed
   # it began writing to .build/out/Products/Release, the old directory stayed
@@ -54,8 +71,32 @@ assemble_bundle() {
   # 1.6.7 executable under a 1.6.8 Info.plist: universal, signed, notarized,
   # and none of the release's code in it. Every gate passed.
   PRODUCTS=$(swift build "${flags[@]}" --show-bin-path)
-  require_fresh_product "${PRODUCTS}/${APP_NAME}"
-  require_fresh_product "${PRODUCTS}/BurnlineStatusline"
+  # An empty answer would make the paths below absolute ("/Burnline").
+  if [ -z "${PRODUCTS}" ]; then
+    echo "!!! SwiftPM gave no bin path. Refusing to build without knowing where the products go." >&2
+    echo "${REMEDY}" >&2
+    exit 1
+  fi
+  rm -f "${PRODUCTS}/${APP_NAME}" "${PRODUCTS}/BurnlineStatusline"
+  # Under .build, one fixed name: a refusal or a failed build leaves at most
+  # this one file behind, where nothing else looks.
+  mkdir -p .build
+  marker=".build/burnline-build-marker"
+  : > "${marker}"
+  # File times can be coarser than a fast build; start strictly after the marker.
+  sleep 1
+  swift build "${flags[@]}" --product "${APP_NAME}"
+  swift build "${flags[@]}" --product BurnlineStatusline
+  require_fresh_product "${PRODUCTS}/${APP_NAME}" "${marker}"
+  require_fresh_product "${PRODUCTS}/BurnlineStatusline" "${marker}"
+  rm -f "${marker}"
+}
+
+# Build + assemble, with no signing. Factored out so `release.sh` can produce a
+# byte-identical bundle and then apply its own stricter signing, rather than
+# duplicating these steps and drifting from them.
+assemble_bundle() {
+  build_products
 
   echo "==> Generating icon"
   swift Tools/make-icon.swift

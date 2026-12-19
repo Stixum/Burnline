@@ -43,10 +43,10 @@ private func reading(_ percent: Double, at capturedAt: TimeInterval) -> RateLimi
 
 /// Assembled on the model, like `FiveHourStatus.rowValue`, so the view body
 /// stays declarative and the wording is test-covered.
-@Test func theRejectionRowNamesBothFiguresSoNeitherIsAmbiguous() {
-    let rejected = try? #require(RateLimitHighWater.rejection(onDisk: reading(69, at: 2_000),
-                                                              resolved: reading(74, at: 1_000)))
-    #expect(rejected?.rowValue == "said 69%, kept 74%")
+@Test func theRejectionRowNamesBothFiguresSoNeitherIsAmbiguous() throws {
+    let rejected = try #require(RateLimitHighWater.rejection(onDisk: reading(69, at: 2_000),
+                                                             resolved: reading(74, at: 1_000)))
+    #expect(rejected.rowValue == "said 69%, kept 74%")
 }
 
 /// 🔴 The label branches for the same reason `explanation` does. `Stale session`
