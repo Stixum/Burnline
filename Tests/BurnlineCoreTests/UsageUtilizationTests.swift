@@ -155,11 +155,86 @@ private func utilizationCapture(_ percent: Double, fetchedAt: TimeInterval) thro
 @Test func theSnapshotCarriesTheScopedWeeklyLimit() throws {
     let scoped = try #require(try decodeUtilization(realUtilization).scopedWeekly)
     let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default,
-                                         rateLimit: nil, now: Date(), isScanning: false,
-                                         scopedWeekly: scoped)
+                                         rateLimit: nil, now: scopedReset.addingTimeInterval(-3600),
+                                         isScanning: false, scopedWeekly: scoped)
 
     #expect(snapshot.scopedWeekly?.modelName == "Fable")
     #expect(snapshot.scopedWeekly?.rowValue == "2%")
+}
+
+/// The per-model reset in `realUtilization`: 2026-08-14T06:59:59Z, to the second.
+private let scopedReset = Date(timeIntervalSince1970: 1_786_690_799)
+
+private func shownScoped(_ limit: UsageUtilization.ScopedLimit,
+                         now: Date) -> UsageUtilization.ScopedLimit? {
+    SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: nil, now: now,
+                          isScanning: false, scopedWeekly: limit).scopedWeekly
+}
+
+/// 🔴 With the refresh off nothing rewrites the cached block, so a red "94% ·
+/// critical" stayed up for days after its week had ended.
+@Test func thePerModelRowEndsAtItsOwnReset() {
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical",
+                                             modelName: "Fable", resetsAt: scopedReset)
+    #expect(shownScoped(limit, now: scopedReset.addingTimeInterval(-1)) == limit)
+    #expect(shownScoped(limit, now: scopedReset) == nil)
+    #expect(shownScoped(limit, now: scopedReset.addingTimeInterval(3 * 86_400)) == nil)
+}
+
+/// Its OWN reset, not the all-models window's: a live limit that resets on
+/// another day is still about to stop work.
+@Test func aPerModelLimitOnAnotherResetIsStillShown() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let weekly = RateLimitCapture(version: 1, capturedAt: now.timeIntervalSince1970 - 60,
+                                  sevenDay: .init(usedPercent: 40,
+                                                  resetsAt: now.timeIntervalSince1970 + 5 * 86_400),
+                                  fiveHour: nil)
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical", modelName: "Fable",
+                                             resetsAt: now.addingTimeInterval(2 * 86_400))
+    let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: weekly,
+                                         now: now, isScanning: false, scopedWeekly: limit)
+    #expect(snapshot.scopedWeekly == limit)
+}
+
+/// With no reset instant nothing could ever take the row down.
+@Test func aPerModelLimitWithNoResetInstantIsNotShown() {
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical",
+                                             modelName: "Fable", resetsAt: nil)
+    #expect(shownScoped(limit, now: scopedReset) == nil)
+}
+
+// MARK: - Several per-model limits
+
+/// One decoded block holding these `weekly_scoped` entries, in this order.
+private func scopedOf(_ entries: [(name: String?, percent: Double, severity: String, reset: Bool)]) throws
+    -> UsageUtilization.ScopedLimit? {
+    let limits = entries.map { entry in
+        let model = entry.name.map { #"{"display_name":"\#($0)"}"# } ?? "null"
+        let reset = entry.reset ? #""2026-08-14T07:00:00Z""# : "null"
+        return #"{"kind":"weekly_scoped","percent":\#(entry.percent),"severity":"\#(entry.severity)","#
+            + #""resets_at":\#(reset),"scope":{"model":\#(model)}}"#
+    }
+    return try decodeUtilization(
+        #"{"fetchedAtMs":1000,"utilization":{"limits":[\#(limits.joined(separator: ","))]}}"#).scopedWeekly
+}
+
+/// The one row goes to the limit closest to stopping work, whatever the order.
+@Test func theMostSeverePerModelLimitIsTheOneShown() throws {
+    #expect(try scopedOf([("Alpha", 97, "normal", true), ("Beta", 90, "warning", true),
+                          ("Gamma", 80, "critical", true)])?.modelName == "Gamma")
+    #expect(try scopedOf([("Gamma", 80, "critical", true), ("Beta", 90, "warning", true),
+                          ("Alpha", 97, "normal", true)])?.modelName == "Gamma")
+}
+
+@Test func atTheSameSeverityTheHigherPerModelLimitIsShown() throws {
+    #expect(try scopedOf([("Alpha", 3, "normal", true), ("Beta", 40, "normal", true)])?.modelName == "Beta")
+    #expect(try scopedOf([("Beta", 40, "normal", true), ("Alpha", 3, "normal", true)])?.modelName == "Beta")
+}
+
+/// An entry that could not be drawn must not cost the one that can.
+@Test func anUnusablePerModelLimitDoesNotHideAUsableOne() throws {
+    #expect(try scopedOf([(nil, 99, "critical", true), ("Beta", 40, "normal", true)])?.modelName == "Beta")
+    #expect(try scopedOf([("Alpha", 99, "critical", false), ("Beta", 40, "normal", true)])?.modelName == "Beta")
 }
 
 /// 🔴 The row's label was the bare model name, in a column whose other labels

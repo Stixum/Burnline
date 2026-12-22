@@ -250,7 +250,9 @@ if let onDisk {
     let raw = onDisk.sevenDay.usedPercent
     highWaterNote = resolution.rejected.map {
         "on disk \(raw)% -> REJECTED as stale, using \($0.usingPercent)%"
-    } ?? "on disk \(raw)% accepted"
+    } ?? (capture.map(\.sevenDay.usedPercent).flatMap { $0 == raw ? nil : $0 }
+        .map { "on disk \(raw)%, using \($0)% (prints the same, so no row)" }
+        ?? "on disk \(raw)% accepted")
 }
 
 // The allowance re-issued mid-window. Absent almost always; when present it is

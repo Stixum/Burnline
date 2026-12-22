@@ -133,6 +133,18 @@ public struct UsageUtilization: Sendable, Decodable {
             }
         }
 
+        /// Which of several limits the one row shows: Anthropic's grade first,
+        /// then the figure. One with no reset instant comes last, because
+        /// `SnapshotBuilder` cannot show it.
+        var urgency: (Int, Int, Double) {
+            let grade = switch rowStyle {
+            case .plain: 0
+            case .warning: 1
+            case .critical: 2
+            }
+            return (resetsAt == nil ? 0 : 1, grade, percent)
+        }
+
         /// Anthropic's grade, lowercased, or nil when it is `normal` or blank.
         var gradeWord: String? {
             let word = severity.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -256,7 +268,9 @@ public struct UsageUtilization: Sendable, Decodable {
             sevenDay = ((try? c.decodeIfPresent(RawReading.self, forKey: .sevenDay)) ?? nil)?.resolved
                 ?? limits.first { $0.kind == "weekly_all" }?.resolvedReading
             fiveHour = ((try? c.decodeIfPresent(RawReading.self, forKey: .fiveHour)) ?? nil)?.resolved
-            scopedWeekly = limits.first { $0.kind == "weekly_scoped" }?.resolvedScoped
+            // One row, so the limit closest to stopping work gets it.
+            scopedWeekly = limits.filter { $0.kind == "weekly_scoped" }.compactMap(\.resolvedScoped)
+                .max { $0.urgency < $1.urgency }
             spend = (try? c.decodeIfPresent(ExtraUsage.RawSpend.self, forKey: .spend)) ?? nil
             extraUsage = (try? c.decodeIfPresent(ExtraUsage.RawExtraUsage.self, forKey: .extraUsage)) ?? nil
             let breakdown = (try? c.decodeIfPresent(RawBreakdown.self, forKey: .breakdown)) ?? nil

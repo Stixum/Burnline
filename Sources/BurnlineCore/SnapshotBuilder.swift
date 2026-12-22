@@ -139,7 +139,7 @@ public enum SnapshotBuilder {
             clockTimeZoneIdentifier: TimeZone.current.identifier,
             fiveHour: fiveHour,
             rejectedReading: rejected,
-            scopedWeekly: scopedWeekly,
+            scopedWeekly: live(scopedWeekly, now: now),
             regrant: epoch,
             authBlock: authBlock,
             // The user's own clock, like the re-grant row: an instant they lived through.
@@ -148,6 +148,21 @@ public enum SnapshotBuilder {
             windowStartCheck: windowStartCheck,
             surfaceShares: surfaceShares(surfaceBreakdown, in: window)
         )
+    }
+
+    /// The per-model limit, until its own reset.
+    ///
+    /// 🔴 With the refresh off nothing rewrites the cached block, so without
+    /// this a red "94% · critical" outlived its week by days, and held the
+    /// poll at the critical rate. No reset instant means nothing could ever
+    /// take the row down, so it is not shown.
+    ///
+    /// ⚠️ Its own reset, never `window.end`: a limit that resets on another
+    /// day is live, and hiding it would hide the one about to stop work.
+    private static func live(_ limit: UsageUtilization.ScopedLimit?,
+                             now: Date) -> UsageUtilization.ScopedLimit? {
+        guard let limit, let resetsAt = limit.resetsAt, resetsAt > now else { return nil }
+        return limit
     }
 
     /// The split, only for the window it was reported beside: a fetch from
