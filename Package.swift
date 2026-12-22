@@ -38,5 +38,11 @@ let package = Package(
             dependencies: ["BurnlineCore"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
+        // Only for what needs a real window. A rule still belongs in Core.
+        .testTarget(
+            name: "BurnlineTests",
+            dependencies: ["Burnline"],
+            swiftSettings: [.swiftLanguageMode(.v6)]
+        ),
     ]
 )
