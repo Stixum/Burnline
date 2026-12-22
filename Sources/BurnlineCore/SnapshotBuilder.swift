@@ -150,7 +150,7 @@ public enum SnapshotBuilder {
         )
     }
 
-    /// The per-model limit, until its own reset.
+    /// The per-model limit, until its own reset, with its age.
     ///
     /// 🔴 With the refresh off nothing rewrites the cached block, so without
     /// this a red "94% · critical" outlived its week by days, and held the
@@ -161,7 +161,8 @@ public enum SnapshotBuilder {
     /// day is live, and hiding it would hide the one about to stop work.
     private static func live(_ limit: UsageUtilization.ScopedLimit?,
                              now: Date) -> UsageUtilization.ScopedLimit? {
-        guard let limit, let resetsAt = limit.resetsAt, resetsAt > now else { return nil }
+        guard var limit, let resetsAt = limit.resetsAt, resetsAt > now else { return nil }
+        limit.age = limit.fetchedAt.map { now.timeIntervalSince($0) }
         return limit
     }
 

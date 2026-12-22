@@ -85,6 +85,10 @@ private func evaluate(_ snapshot: Snapshot, marks: NotificationMarks = Notificat
     let widest = UsageUtilization.ScopedLimit(percent: 100, severity: "critical",
                                               modelName: "Opus 5.5", resetsAt: nil)
     #expect(RowWidth.pair(widest.rowLabel, widest.rowValue) <= RowWidth.symbolRowBudget)
+    var aged = widest
+    aged.age = 23 * 3_600
+    #expect(aged.rowValue == "100% · critical · 23h ago")
+    #expect(RowWidth.pair(aged.rowLabel, aged.rowValue) <= RowWidth.symbolRowBudget)
 }
 
 private let sean2026_11_26 = """

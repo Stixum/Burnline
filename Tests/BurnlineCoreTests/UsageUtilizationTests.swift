@@ -155,7 +155,7 @@ private func utilizationCapture(_ percent: Double, fetchedAt: TimeInterval) thro
 @Test func theSnapshotCarriesTheScopedWeeklyLimit() throws {
     let scoped = try #require(try decodeUtilization(realUtilization).scopedWeekly)
     let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default,
-                                         rateLimit: nil, now: scopedReset.addingTimeInterval(-3600),
+                                         rateLimit: nil, now: Date(timeIntervalSince1970: 1_786_542_600),
                                          isScanning: false, scopedWeekly: scoped)
 
     #expect(snapshot.scopedWeekly?.modelName == "Fable")
@@ -201,6 +201,27 @@ private func shownScoped(_ limit: UsageUtilization.ScopedLimit,
     let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical",
                                              modelName: "Fable", resetsAt: nil)
     #expect(shownScoped(limit, now: scopedReset) == nil)
+}
+
+/// A week still running can hold a figure days old: with the refresh off
+/// nothing rewrites the block. Past the hour every other figure gets, the row
+/// says so, worded like the extra-usage row.
+@Test func anOldPerModelFigureCarriesItsAge() throws {
+    // Fetched 2026-08-12T13:49:16Z; the week ends 2026-08-14T06:59:59Z.
+    let u = try decodeUtilization(realUtilization)
+    let limit = try #require(u.scopedWeekly)
+    let fetched = Date(timeIntervalSince1970: u.fetchedAt)
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(3_600))?.rowValue == "2%")
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(3_601))?.rowValue == "2% · 1h ago")
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(30 * 3_600))?.rowValue == "2% · 1d ago")
+}
+
+@Test func anOldRaisedPerModelFigureKeepsItsGradeBesideItsAge() throws {
+    let u = try decodeUtilization(realUtilization.replacingOccurrences(
+        of: #""percent":2,"severity":"normal""#, with: #""percent":94,"severity":"critical""#))
+    let limit = try #require(u.scopedWeekly)
+    let now = Date(timeIntervalSince1970: u.fetchedAt + 5 * 3_600)
+    #expect(shownScoped(limit, now: now)?.rowValue == "94% · critical · 5h ago")
 }
 
 // MARK: - Several per-model limits
