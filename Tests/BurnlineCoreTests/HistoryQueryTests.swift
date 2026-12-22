@@ -155,7 +155,7 @@ private func isClose(_ lhs: Double, _ rhs: Double, _ tolerance: Double = 1e-6) -
     // The fixture's teeth: weighting the WindowRow's own counts — the same
     // tokens, with the model dimension summed away — is 2.5 times smaller.
     let fromWindowCounts = ConsumptionModel.units(for: counts,
-                                                  multiplier: Weights.default.defaultMultiplier,
+                                                  model: "a model with no entry",
                                                   weights: .default)
     #expect(isClose(row.units, fromWindowCounts * 2.5))
 }
@@ -1014,7 +1014,7 @@ private func reading(_ percent: Double, at offset: TimeInterval,
     // resolving a model costs a walk of the list plus a `lowercased()`
     // allocation per candidate. Done per cell that is O(cells × candidates) —
     // the performance question that was measured and explicitly closed on
-    // `ScanCache.units`. `ResolvedMultipliers` collapses it to one walk per
+    // `ScanCache.units`. `ResolvedRates` collapses it to one walk per
     // DISTINCT model. A rule that lives only in a comment is the failure mode
     // this project repeats most, so this pins it: the list below matches only
     // on its last entry, which makes a per-cell walk ruinous and a resolved

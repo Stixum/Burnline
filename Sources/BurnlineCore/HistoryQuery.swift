@@ -21,7 +21,7 @@ public enum HistoryQuery {
         ///
         /// **Guaranteed: this equals the sum of that window's `breakdown`
         /// rows.** Both are computed from the same cells, over the same
-        /// bucket-ownership rule, through the same `ResolvedMultipliers` — so
+        /// bucket-ownership rule, through the same `ResolvedRates` — so
         /// the headline and the bars beneath it are one quantity and a reader
         /// can add the bars up.
         ///
@@ -225,8 +225,8 @@ public enum HistoryQuery {
                                   tracking: [TrackingEntry]) -> [ScoreboardRow] {
         // ⚠️ ONCE per query, before the walk — the rule spelled out on
         // `breakdown`, and the reason `burnCurve` resolves up front too.
-        let resolved = ConsumptionModel.ResolvedMultipliers(models: cells.lazy.map(\.model),
-                                                            weights: weights)
+        let resolved = ConsumptionModel.ResolvedRates(models: cells.lazy.map(\.model),
+                                                      weights: weights)
         // Weight each cell once, then index by bucket so a window can take its
         // own slice. A ten-year archive is ~500 windows over hundreds of
         // thousands of cells; re-scanning the whole archive per window is the
@@ -235,7 +235,7 @@ public enum HistoryQuery {
         // three strings per element for no gain here.
         var weighted = cells.map { (bucket: $0.bucket,
                                     units: ConsumptionModel.units(for: $0.counts,
-                                                                  multiplier: resolved[$0.model],
+                                                                  rate: resolved[$0.model],
                                                                   weights: weights)) }
         weighted.sort { $0.bucket < $1.bucket }
 
@@ -322,13 +322,13 @@ public enum HistoryQuery {
         guard !inWindow.isEmpty else { return [] }
 
         // ⚠️ Once, before the walk. See `breakdown`.
-        let resolved = ConsumptionModel.ResolvedMultipliers(models: inWindow.lazy.map(\.model),
-                                                            weights: weights)
+        let resolved = ConsumptionModel.ResolvedRates(models: inWindow.lazy.map(\.model),
+                                                      weights: weights)
 
         var byBucket: [Int: Double] = [:]
         for row in inWindow {
             byBucket[row.bucket, default: 0] += ConsumptionModel.units(
-                for: row.counts, multiplier: resolved[row.model], weights: weights)
+                for: row.counts, rate: resolved[row.model], weights: weights)
         }
 
         let origin = start.timeIntervalSince1970
@@ -651,13 +651,13 @@ public enum HistoryQuery {
         // that is O(cells × candidates) over hundreds of thousands of rows —
         // the performance question measured and explicitly closed on
         // `ScanCache.units`. Pinned by `multipliersAreResolvedOncePerQueryNotPerCell`.
-        let resolved = ConsumptionModel.ResolvedMultipliers(models: cells.lazy.map(\.model),
-                                                            weights: weights)
+        let resolved = ConsumptionModel.ResolvedRates(models: cells.lazy.map(\.model),
+                                                      weights: weights)
 
         var totals: [String: Double] = [:]
         var total = 0.0
         for row in cells {
-            let units = ConsumptionModel.units(for: row.counts, multiplier: resolved[row.model],
+            let units = ConsumptionModel.units(for: row.counts, rate: resolved[row.model],
                                                weights: weights)
             let label = switch dimension {
             case .project: row.project

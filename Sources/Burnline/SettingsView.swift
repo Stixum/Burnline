@@ -429,6 +429,9 @@ struct SettingsView: View {
                         weightRow("Input", $store.settings.weights.input)
                         weightRow("Cache write", $store.settings.weights.cacheWrite)
                         weightRow("Cache read", $store.settings.weights.cacheRead)
+                        Text(store.settings.weights.cacheReadExplanation)
+                            .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                         weightRow("Output", $store.settings.weights.output)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
