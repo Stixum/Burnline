@@ -100,6 +100,11 @@ public struct UsageUtilization: Sendable, Decodable {
         /// This limit's own `resets_at`. Nil when the entry carried none, in
         /// which case nothing can place it in a window and it never notifies.
         public let resetsAt: Date?
+        /// The fetch it came with (`fetchedAtMs`). Nil when the block had none.
+        public internal(set) var fetchedAt: Date?
+        /// How old that fetch was when the snapshot was built. Nil until
+        /// `SnapshotBuilder` sets it.
+        public internal(set) var age: TimeInterval?
 
         public init(percent: Double, severity: String, modelName: String, resetsAt: Date?) {
             self.percent = percent
@@ -133,6 +138,17 @@ public struct UsageUtilization: Sendable, Decodable {
             }
         }
 
+        /// Which of several limits the one row shows: Anthropic's grade first,
+        /// then the figure.
+        var urgency: (Int, Double) {
+            let grade = switch rowStyle {
+            case .plain: 0
+            case .warning: 1
+            case .critical: 2
+            }
+            return (grade, percent)
+        }
+
         /// Anthropic's grade, lowercased, or nil when it is `normal` or blank.
         var gradeWord: String? {
             let word = severity.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -143,8 +159,11 @@ public struct UsageUtilization: Sendable, Decodable {
         /// formatting of its own. A raised grade is named in the value, because
         /// status is never colour alone.
         public var rowValue: String {
-            let figure = "\(DisplayValue.whole(percent))%"
-            return gradeWord.map { "\(figure) · \($0)" } ?? figure
+            // The age, past the hour every other figure gets: only a fetch
+            // moves this one, so with the refresh off it can be days old.
+            ["\(DisplayValue.whole(percent))%", gradeWord,
+             CaptureAge.isStale(age) ? CaptureAge.description(age) : nil]
+                .compactMap(\.self).joined(separator: " · ")
         }
 
         /// The row's tooltip: what this limit is and why it can stop work
@@ -170,7 +189,10 @@ public struct UsageUtilization: Sendable, Decodable {
     public let accountUuid: String?
     public let sevenDay: Reading?
     public let fiveHour: Reading?
-    public let scopedWeekly: ScopedLimit?
+    /// Every per-model weekly limit in the block, in its order, expired and
+    /// undated ones included. Which one to show needs a clock, so
+    /// `SnapshotBuilder` decides.
+    public let scopedLimits: [ScopedLimit]
     /// `nil` when the field is absent or malformed, or when there is no weekly
     /// reading to pair it with. Absent changes nothing.
     public let weeklyWindowStart: ReportedWindowStart?
@@ -202,7 +224,12 @@ public struct UsageUtilization: Sendable, Decodable {
         let block = (try? c.decodeIfPresent(Block.self, forKey: .utilization)) ?? nil
         sevenDay = block?.sevenDay
         fiveHour = block?.fiveHour
-        scopedWeekly = block?.scopedWeekly
+        let scopedFetch = ms.map { Date(timeIntervalSince1970: $0 / 1000) }
+        scopedLimits = (block?.scopedLimits ?? []).map {
+            var limit = $0
+            limit.fetchedAt = scopedFetch
+            return limit
+        }
         weeklyWindowStart = block?.sevenDay.flatMap { reading in
             UsageUtilization.date(from: block?.windowStartedAt).map {
                 ReportedWindowStart(startedAt: $0, resetsAt: reading.resetsAt)
@@ -227,7 +254,7 @@ public struct UsageUtilization: Sendable, Decodable {
     private struct Block: Decodable {
         var sevenDay: Reading?
         var fiveHour: Reading?
-        var scopedWeekly: ScopedLimit?
+        var scopedLimits: [ScopedLimit]
         var spend: ExtraUsage.RawSpend?
         var extraUsage: ExtraUsage.RawExtraUsage?
         /// `seven_day_breakdown.window_started_at`, unparsed.
@@ -256,7 +283,7 @@ public struct UsageUtilization: Sendable, Decodable {
             sevenDay = ((try? c.decodeIfPresent(RawReading.self, forKey: .sevenDay)) ?? nil)?.resolved
                 ?? limits.first { $0.kind == "weekly_all" }?.resolvedReading
             fiveHour = ((try? c.decodeIfPresent(RawReading.self, forKey: .fiveHour)) ?? nil)?.resolved
-            scopedWeekly = limits.first { $0.kind == "weekly_scoped" }?.resolvedScoped
+            scopedLimits = limits.filter { $0.kind == "weekly_scoped" }.compactMap(\.resolvedScoped)
             spend = (try? c.decodeIfPresent(ExtraUsage.RawSpend.self, forKey: .spend)) ?? nil
             extraUsage = (try? c.decodeIfPresent(ExtraUsage.RawExtraUsage.self, forKey: .extraUsage)) ?? nil
             let breakdown = (try? c.decodeIfPresent(RawBreakdown.self, forKey: .breakdown)) ?? nil

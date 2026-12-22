@@ -155,7 +155,11 @@ public struct Snapshot: Equatable, Sendable {
     /// The per-model weekly limit, when the utilization source reports one.
     /// Absent on plans that don't, and absent entirely when only the statusline
     /// source is available — it omits this figure.
-    public let scopedWeekly: UsageUtilization.ScopedLimit?
+    public var scopedWeekly: UsageUtilization.ScopedLimit? { scopedLimits.first }
+    /// Every per-model limit still running, the one closest to stopping work
+    /// first. The row shows that one; the notification needs one that resets
+    /// with the window on screen, which may be another.
+    public let scopedLimits: [UsageUtilization.ScopedLimit]
     /// The allowance epoch currently open, when one is — the weekly allowance
     /// re-issued *inside* this window rather than at its reset.
     ///
@@ -215,7 +219,7 @@ public struct Snapshot: Equatable, Sendable {
                 clockTimeZoneIdentifier: String = TimeZone.current.identifier,
                 fiveHour: FiveHourStatus? = nil,
                 rejectedReading: RateLimitHighWater.RejectedReading? = nil,
-                scopedWeekly: UsageUtilization.ScopedLimit? = nil,
+                scopedLimits: [UsageUtilization.ScopedLimit] = [],
                 regrant: Regrant? = nil,
                 authBlock: AuthBlock? = nil,
                 extraUsage: ExtraUsageRow? = nil,
@@ -236,7 +240,7 @@ public struct Snapshot: Equatable, Sendable {
         self.clockTimeZoneIdentifier = clockTimeZoneIdentifier
         self.fiveHour = fiveHour
         self.rejectedReading = rejectedReading
-        self.scopedWeekly = scopedWeekly
+        self.scopedLimits = scopedLimits
         self.regrant = regrant
         self.authBlock = authBlock
         self.extraUsage = extraUsage

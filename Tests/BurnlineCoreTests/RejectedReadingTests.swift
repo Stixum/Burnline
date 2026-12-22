@@ -34,6 +34,23 @@ private func reading(_ percent: Double, at capturedAt: TimeInterval) -> RateLimi
                                          resolved: reading(74, at: 1_000)) == nil)
 }
 
+/// The figures carry one decimal and the row prints whole ones: 11.2 against
+/// 11.4 read "said 11%, kept 11%".
+@Test func figuresThatPrintTheSameAreNotADisagreement() {
+    #expect(RateLimitHighWater.rejection(onDisk: reading(11.2, at: 2_000),
+                                         resolved: reading(11.4, at: 1_000)) == nil)
+    #expect(RateLimitHighWater.rejection(onDisk: reading(11.4, at: 2_000),
+                                         resolved: reading(11.2, at: 1_000)) == nil)
+}
+
+/// The printed figures decide, not the size of the gap: 0.2 apart, and the
+/// row reads "said 11%, kept 12%".
+@Test func aSmallGapThatPrintsDifferentlyIsStillReported() {
+    let rejected = RateLimitHighWater.rejection(onDisk: reading(11.4, at: 2_000),
+                                                resolved: reading(11.6, at: 1_000))
+    #expect(rejected?.rowValue == "said 11%, kept 12%")
+}
+
 @Test func aRejectionIsReportedWhenTheHighWaterMarkOverrodeTheFile() {
     let rejected = RateLimitHighWater.rejection(onDisk: reading(69, at: 2_000),
                                                 resolved: reading(74, at: 1_000))

@@ -20,7 +20,7 @@ public enum SnapshotBuilder {
                              now: Date,
                              isScanning: Bool,
                              rejected: RateLimitHighWater.RejectedReading? = nil,
-                             scopedWeekly: UsageUtilization.ScopedLimit? = nil,
+                             scopedLimits: [UsageUtilization.ScopedLimit] = [],
                              regrant: RateLimitHighWater.Regrant? = nil,
                              authBlock: AuthBlock? = nil,
                              extraUsage: UsageUtilization.ExtraUsage? = nil,
@@ -139,7 +139,7 @@ public enum SnapshotBuilder {
             clockTimeZoneIdentifier: TimeZone.current.identifier,
             fiveHour: fiveHour,
             rejectedReading: rejected,
-            scopedWeekly: scopedWeekly,
+            scopedLimits: live(scopedLimits, now: now),
             regrant: epoch,
             authBlock: authBlock,
             // The user's own clock, like the re-grant row: an instant they lived through.
@@ -148,6 +148,30 @@ public enum SnapshotBuilder {
             windowStartCheck: windowStartCheck,
             surfaceShares: surfaceShares(surfaceBreakdown, in: window)
         )
+    }
+
+    /// The per-model limits still running, each with its age, the one closest
+    /// to stopping work first.
+    ///
+    /// 🔴 With the refresh off nothing rewrites the cached block, so without
+    /// this a red "94% · critical" outlived its week by days, and held the
+    /// poll at the critical rate. No reset instant means nothing could ever
+    /// take the row down, so it is not shown.
+    ///
+    /// ⚠️ Its own reset, never `window.end`: a limit that resets on another
+    /// day is live, and hiding it would hide the one about to stop work.
+    ///
+    /// ⚠️ Expired ones go BEFORE the ordering. Picked first, a critical limit
+    /// whose week had ended hid a live warning behind it.
+    private static func live(_ limits: [UsageUtilization.ScopedLimit],
+                             now: Date) -> [UsageUtilization.ScopedLimit] {
+        limits.compactMap { limit in
+            guard let resetsAt = limit.resetsAt, resetsAt > now else { return nil }
+            var limit = limit
+            limit.age = limit.fetchedAt.map { now.timeIntervalSince($0) }
+            return limit
+        }
+        .sorted { $0.urgency > $1.urgency }
     }
 
     /// The split, only for the window it was reported beside: a fetch from

@@ -33,7 +33,7 @@ private let current = """
     let u = try decode(current)
     #expect(u.sevenDay?.percent == 11.3)
     #expect(u.fiveHour?.percent == 3.2)
-    #expect(u.scopedWeekly?.percent == 14.6)
+    #expect(u.scopedLimits.first?.percent == 14.6)
     #expect(u.asCapture()?.sevenDay.usedPercent == 11.3)
 }
 
@@ -52,7 +52,7 @@ private let current = """
      "limits":[{"kind":"weekly_scoped","percent":15,"severity":"normal","scope":{"model":{"display_name":"Fable"}}}]}}
     """)
     #expect(u.sevenDay?.percent == 12)
-    #expect(u.scopedWeekly?.percent == 15)
+    #expect(u.scopedLimits.first?.percent == 15)
 }
 
 @Test func aMalformedOneDecimalFigureCostsNothing() throws {

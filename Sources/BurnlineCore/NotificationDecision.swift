@@ -111,11 +111,16 @@ public enum NotificationDecision {
         //
         // Only for the window on screen: a cached block from a week that has
         // ended, or an entry with no reset at all, cannot be placed in it.
-        // Keyed on the weekly epoch, so a re-grant re-arms it.
-        if let scoped = snapshot.scopedWeekly,
+        // Keyed on the weekly epoch, so a re-grant re-arms it. The most urgent
+        // limit IN this window, which is not always the one the row shows:
+        // that one can reset on another day.
+        let inThisWindow = snapshot.scopedLimits.first {
+            $0.resetsAt.map {
+                abs($0.timeIntervalSince(snapshot.window.end)) <= WindowLedger.sameResetTolerance
+            } ?? false
+        }
+        if let scoped = inThisWindow,
            let level = ModelLimitAlert.level(scoped.rowStyle),
-           let resetsAt = scoped.resetsAt,
-           abs(resetsAt.timeIntervalSince(snapshot.window.end)) <= WindowLedger.sameResetTolerance,
            !ModelLimitAlert.suppresses(marks.modelWeekly, resetsAt: weeklyReset,
                                        level: level, epochStartedAt: weeklyEpoch) {
             emissions.append(Emission(

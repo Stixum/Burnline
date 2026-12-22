@@ -168,8 +168,8 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
     /// outright and what is shown is *lower* than what the file says — the
     /// terminal reads 51%, the app reads 7%, and one-way meant the row that
     /// exists to explain that went silent for precisely the case it was built
-    /// for. Equality still reports nothing; a disagreement is a disagreement in
-    /// either direction.
+    /// for. Figures that print the same report nothing; a disagreement is a
+    /// disagreement in either direction.
     ///
     /// 🔴 `onDisk` means the freshest reading *actually in a file*, so callers
     /// must pass the UNFILTERED candidate — see `CaptureSelection.resolve`,
@@ -180,7 +180,9 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
                                  resolved: RateLimitCapture) -> RejectedReading? {
         let reported = onDisk.sevenDay.usedPercent
         let using = resolved.sevenDay.usedPercent
-        guard using != reported else { return nil }
+        // The printed figures, not the exact ones: both carry a decimal, and
+        // 11.2 against 11.4 read "said 11%, kept 11%".
+        guard DisplayValue.whole(using) != DisplayValue.whole(reported) else { return nil }
         // The one fact beyond the two percentages that this comparison can
         // establish, and the row is wrong without it: once the window rolls
         // under an open epoch, the freshest reading on disk can be a replay of

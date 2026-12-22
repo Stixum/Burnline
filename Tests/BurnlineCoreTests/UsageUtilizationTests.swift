@@ -76,13 +76,13 @@ private func decodeUtilization(_ json: String) throws -> UsageUtilization {
 @Test func anAbsentUtilizationBlockDecodesToNothingRatherThanThrowing() throws {
     let u = try decodeUtilization(#"{"fetchedAtMs":1000}"#)
     #expect(u.sevenDay == nil)
-    #expect(u.scopedWeekly == nil)
+    #expect(u.scopedLimits.isEmpty)
 }
 
 /// The per-model weekly figure the backlog had recorded as unobtainable. It was
 /// missing from the statusline payload, not from the machine.
 @Test func exposesTheScopedWeeklyLimitWithItsModelName() throws {
-    let scoped = try #require(try decodeUtilization(realUtilization).scopedWeekly)
+    let scoped = try #require(try decodeUtilization(realUtilization).scopedLimits.first)
     #expect(scoped.percent == 2)
     #expect(scoped.modelName == "Fable")
     #expect(scoped.severity == "normal")
@@ -153,13 +153,137 @@ private func utilizationCapture(_ percent: Double, fetchedAt: TimeInterval) thro
 /// faithful figure isn't obtainable". It was missing from the statusline
 /// payload, not from the machine.
 @Test func theSnapshotCarriesTheScopedWeeklyLimit() throws {
-    let scoped = try #require(try decodeUtilization(realUtilization).scopedWeekly)
+    let scoped = try #require(try decodeUtilization(realUtilization).scopedLimits.first)
     let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default,
-                                         rateLimit: nil, now: Date(), isScanning: false,
-                                         scopedWeekly: scoped)
+                                         rateLimit: nil, now: Date(timeIntervalSince1970: 1_786_542_600),
+                                         isScanning: false, scopedLimits: [scoped])
 
     #expect(snapshot.scopedWeekly?.modelName == "Fable")
     #expect(snapshot.scopedWeekly?.rowValue == "2%")
+}
+
+/// The per-model reset in `realUtilization`: 2026-08-14T06:59:59Z, to the second.
+private let scopedReset = Date(timeIntervalSince1970: 1_786_690_799)
+
+private func shownScoped(_ limit: UsageUtilization.ScopedLimit,
+                         now: Date) -> UsageUtilization.ScopedLimit? {
+    SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: nil, now: now,
+                          isScanning: false, scopedLimits: [limit]).scopedWeekly
+}
+
+/// 🔴 With the refresh off nothing rewrites the cached block, so a red "94% ·
+/// critical" stayed up for days after its week had ended.
+@Test func thePerModelRowEndsAtItsOwnReset() {
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical",
+                                             modelName: "Fable", resetsAt: scopedReset)
+    #expect(shownScoped(limit, now: scopedReset.addingTimeInterval(-1)) == limit)
+    #expect(shownScoped(limit, now: scopedReset) == nil)
+    #expect(shownScoped(limit, now: scopedReset.addingTimeInterval(3 * 86_400)) == nil)
+}
+
+/// Its OWN reset, not the all-models window's: a live limit that resets on
+/// another day is still about to stop work.
+@Test func aPerModelLimitOnAnotherResetIsStillShown() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let weekly = RateLimitCapture(version: 1, capturedAt: now.timeIntervalSince1970 - 60,
+                                  sevenDay: .init(usedPercent: 40,
+                                                  resetsAt: now.timeIntervalSince1970 + 5 * 86_400),
+                                  fiveHour: nil)
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical", modelName: "Fable",
+                                             resetsAt: now.addingTimeInterval(2 * 86_400))
+    let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: weekly,
+                                         now: now, isScanning: false, scopedLimits: [limit])
+    #expect(snapshot.scopedWeekly == limit)
+}
+
+/// With no reset instant nothing could ever take the row down.
+@Test func aPerModelLimitWithNoResetInstantIsNotShown() {
+    let limit = UsageUtilization.ScopedLimit(percent: 94, severity: "critical",
+                                             modelName: "Fable", resetsAt: nil)
+    #expect(shownScoped(limit, now: scopedReset) == nil)
+}
+
+/// A week still running can hold a figure days old: with the refresh off
+/// nothing rewrites the block. Past the hour every other figure gets, the row
+/// says so, worded like the extra-usage row.
+@Test func anOldPerModelFigureCarriesItsAge() throws {
+    // Fetched 2026-08-12T13:49:16Z; the week ends 2026-08-14T06:59:59Z.
+    let u = try decodeUtilization(realUtilization)
+    let limit = try #require(u.scopedLimits.first)
+    let fetched = Date(timeIntervalSince1970: u.fetchedAt)
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(3_600))?.rowValue == "2%")
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(3_601))?.rowValue == "2% · 1h ago")
+    #expect(shownScoped(limit, now: fetched.addingTimeInterval(30 * 3_600))?.rowValue == "2% · 1d ago")
+}
+
+/// No fetch time is no age, never an age counted from 1970.
+@Test func aBlockWithNoFetchTimeShowsNoAge() throws {
+    let u = try decodeUtilization(realUtilization.replacingOccurrences(
+        of: #""fetchedAtMs":1786542556418,"#, with: ""))
+    #expect(u.fetchedAt == 0)
+    let limit = try #require(u.scopedLimits.first)
+    #expect(shownScoped(limit, now: scopedReset.addingTimeInterval(-60))?.rowValue == "2%")
+}
+
+@Test func anOldRaisedPerModelFigureKeepsItsGradeBesideItsAge() throws {
+    let u = try decodeUtilization(realUtilization.replacingOccurrences(
+        of: #""percent":2,"severity":"normal""#, with: #""percent":94,"severity":"critical""#))
+    let limit = try #require(u.scopedLimits.first)
+    let now = Date(timeIntervalSince1970: u.fetchedAt + 5 * 3_600)
+    #expect(shownScoped(limit, now: now)?.rowValue == "94% · critical · 5h ago")
+}
+
+// MARK: - Several per-model limits
+
+private func shownOf(_ limits: [UsageUtilization.ScopedLimit],
+                     now: Date) -> UsageUtilization.ScopedLimit? {
+    SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: nil, now: now,
+                          isScanning: false, scopedLimits: limits).scopedWeekly
+}
+
+/// 🔴 Picked by a clock, after the expired ones are gone. Picked before, a
+/// critical limit whose week had ended hid a live warning: no row, no faster
+/// refresh and no notification.
+@Test func anExpiredPerModelLimitDoesNotHideALiveOne() {
+    let ended = UsageUtilization.ScopedLimit(percent: 94, severity: "critical", modelName: "Fable",
+                                             resetsAt: scopedReset)
+    let live = UsageUtilization.ScopedLimit(percent: 85, severity: "warning", modelName: "Opus",
+                                            resetsAt: scopedReset.addingTimeInterval(2 * 86_400))
+    #expect(shownOf([ended, live], now: scopedReset.addingTimeInterval(-3_600))?.modelName == "Fable")
+    #expect(shownOf([ended, live], now: scopedReset.addingTimeInterval(3_600))?.modelName == "Opus")
+}
+
+/// One decoded block holding these `weekly_scoped` entries, in this order.
+private func scopedOf(_ entries: [(name: String?, percent: Double, severity: String, reset: Bool)]) throws
+    -> UsageUtilization.ScopedLimit? {
+    let limits = entries.map { entry in
+        let model = entry.name.map { #"{"display_name":"\#($0)"}"# } ?? "null"
+        let reset = entry.reset ? #""2026-08-14T07:00:00Z""# : "null"
+        return #"{"kind":"weekly_scoped","percent":\#(entry.percent),"severity":"\#(entry.severity)","#
+            + #""resets_at":\#(reset),"scope":{"model":\#(model)}}"#
+    }
+    let u = try decodeUtilization(
+        #"{"fetchedAtMs":1000,"utilization":{"limits":[\#(limits.joined(separator: ","))]}}"#)
+    return shownOf(u.scopedLimits, now: scopedReset.addingTimeInterval(-3600))
+}
+
+/// The one row goes to the limit closest to stopping work, whatever the order.
+@Test func theMostSeverePerModelLimitIsTheOneShown() throws {
+    #expect(try scopedOf([("Alpha", 97, "normal", true), ("Beta", 90, "warning", true),
+                          ("Gamma", 80, "critical", true)])?.modelName == "Gamma")
+    #expect(try scopedOf([("Gamma", 80, "critical", true), ("Beta", 90, "warning", true),
+                          ("Alpha", 97, "normal", true)])?.modelName == "Gamma")
+}
+
+@Test func atTheSameSeverityTheHigherPerModelLimitIsShown() throws {
+    #expect(try scopedOf([("Alpha", 3, "normal", true), ("Beta", 40, "normal", true)])?.modelName == "Beta")
+    #expect(try scopedOf([("Beta", 40, "normal", true), ("Alpha", 3, "normal", true)])?.modelName == "Beta")
+}
+
+/// An entry that could not be drawn must not cost the one that can.
+@Test func anUnusablePerModelLimitDoesNotHideAUsableOne() throws {
+    #expect(try scopedOf([(nil, 99, "critical", true), ("Beta", 40, "normal", true)])?.modelName == "Beta")
+    #expect(try scopedOf([("Alpha", 99, "critical", false), ("Beta", 40, "normal", true)])?.modelName == "Beta")
 }
 
 /// 🔴 The row's label was the bare model name, in a column whose other labels
@@ -168,7 +292,7 @@ private func utilizationCapture(_ percent: Double, fetchedAt: TimeInterval) thro
 /// what span. The period is the missing word, and it is assembled here because
 /// no view body in this codebase formats.
 @Test func theScopedRowNamesThePeriodAsWellAsTheModel() throws {
-    let scoped = try #require(try decodeUtilization(realUtilization).scopedWeekly)
+    let scoped = try #require(try decodeUtilization(realUtilization).scopedLimits.first)
 
     #expect(scoped.rowLabel == "Fable weekly")
 }
@@ -254,5 +378,5 @@ private let utilizationWithOnlyLimits = """
          "scope":{"model":{"display_name":"Fable"}}}]}}
     """)
     #expect(u.sevenDay == nil)
-    #expect(u.scopedWeekly?.percent == 8)
+    #expect(u.scopedLimits.first?.percent == 8)
 }
