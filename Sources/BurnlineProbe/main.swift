@@ -85,7 +85,8 @@ let loaded = sessionCaptures.map {
 // CANNOT rank the candidates for itself. That reminder is a compile error now
 // rather than a comment someone has to read.
 let storedMark = HighWaterStore().load()
-let resolution = CaptureSelection.resolve(loaded.map { date($0.raw) }, against: storedMark)
+let resolution = CaptureSelection.resolve(loaded.map { date($0.raw) }, against: storedMark,
+                                          now: now.timeIntervalSince1970)
 let onDisk = resolution.onDisk
 // 🔴 Correlation back to the file is by POSITION: `resolution.candidates` is
 // index-parallel to what was handed in. This used to match on `sessionId`, and
@@ -141,6 +142,9 @@ if let onDiskSource {
                 ? "wall clock — payload carried no session_id"
                 : "wall clock — session \(session) transcript unreadable"
         }
+    }
+    if onDiskSource.candidate.isAheadOfTheClock {
+        datingNote = "not believed: its own date was ahead of this Mac's clock"
     }
 }
 // 🔴 EVERY argument `UsageStore.rebuild` passes, passed here too — including

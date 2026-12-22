@@ -288,10 +288,11 @@ final class UsageStore {
             // Asked BEFORE the fill below commits anything: on a fresh install
             // the archive is empty, so it is marked current here and the fill's
             // own rows — counted by the current parser — are never re-read.
+            // Only the answer is used here. The range is taken after the fill.
             let cleanupPeriodDays = ClaudeSettingsFile.cleanupPeriodDays(
                 in: try? ClaudeSettingsFile().read())
-            let healRange = await writer.rangeToHeal(
-                since: HistoryWriter.healableSince(now: now, cleanupPeriodDays: cleanupPeriodDays))
+            let healableSince = HistoryWriter.healableSince(now: now, cleanupPeriodDays: cleanupPeriodDays)
+            let needsHeal = await writer.rangeToHeal(since: healableSince) != nil
 
             var failure: String?
 
@@ -340,7 +341,12 @@ final class UsageStore {
             // inside the same `.filling` state, so the window reloads once, on
             // the healed archive. A failure leaves the archive unmarked and the
             // next launch heals again.
-            if let healRange, !Task.isCancelled {
+            //
+            // The range is asked for again: the fill may have claimed buckets
+            // still holding an older parser's row (`neverSmaller`), and those
+            // need healing too.
+            if needsHeal, !Task.isCancelled,
+               let healRange = await writer.rangeToHeal(since: healableSince) {
                 let gate = ProgressGate()
                 do {
                     let result = try fill.cells(inBuckets: healRange) { progress in
@@ -823,17 +829,21 @@ final class UsageStore {
         // `resolution.rejected` is kept so the popover can say the file was
         // overridden. Silently disagreeing with the user's own terminal status
         // line reads as a broken app rather than as the protection it is.
-        // 🔴 Read off the DATED CANDIDATES, before selection — never off
+        // 🔴 Read off the CANDIDATES, never off
         // `resolution.trusted`, which `reconcile` rebuilds without `provenAt`.
         // The obvious version compiles and never clears a block. Pinned by
         // `theTrustedCaptureDoesNotCarryProofWhichIsWhyCandidatesAreRead`.
-        if let proof = AuthEvidence.fromCaptures(dated) {
-            authBlock = AuthReducer.reduce(authBlock, proof, now: Date())
+        // Through the resolution all the same: it has dropped any proof dated
+        // ahead of the clock, which would clear a real block every rebuild.
+        let now = Date()
+        let resolution = CaptureSelection.resolve(dated, against: highWater,
+                                                  now: now.timeIntervalSince1970)
+        if let proof = AuthEvidence.fromCaptures(resolution.candidates.map(\.capture)) {
+            authBlock = AuthReducer.reduce(authBlock, proof, now: now)
         }
 
-        let resolution = CaptureSelection.resolve(dated, against: highWater)
         let capture = resolution.trusted
-        pollAnchor = resolution.lastProvenAt(now: Date().timeIntervalSince1970)
+        pollAnchor = resolution.lastProvenAt(now: now.timeIntervalSince1970)
         if resolution.highWater != highWater {
             highWater = resolution.highWater
             try? highWaterStore.save(resolution.highWater)
