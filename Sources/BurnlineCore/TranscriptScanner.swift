@@ -18,13 +18,18 @@ public struct TranscriptScanner: Sendable {
 
     public func scan(cache incoming: ScanCache, now: Date) throws -> ScanCache {
         // Cells hold raw tokens, so nothing here depends on the weights. A
-        // weight change re-renders at read time and the cache survives it — the
-        // version is the only thing that can make one unusable now.
-        var cache = incoming.isCompatible ? incoming : ScanCache()
+        // weight change re-renders at read time and the cache survives it.
+        //
+        // Two things make one unusable: another version, and 🔴 a later clock
+        // having trimmed it. A scan with the clock ahead drops cells this one
+        // needs and keeps the offsets past them, and the archive was then
+        // written from what was left. Either way, one cold scan.
+        let retentionCutoff = now.addingTimeInterval(-ScanCache.retention)
+        var cache = incoming.isCompatible && incoming.isWhole(from: retentionCutoff) ? incoming : ScanCache()
+        cache.trimmedBefore = cache.trimmedBefore ?? 0
         let parser = TranscriptParser()
         var seen = Set<String>()
 
-        let retentionCutoff = now.addingTimeInterval(-ScanCache.retention)
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         let enumerator = FileManager.default.enumerator(
             at: rootURL,
@@ -86,7 +91,7 @@ public struct TranscriptScanner: Sendable {
 
         // Forget files that no longer exist, then apply retention.
         cache.files = cache.files.filter { seen.contains($0.key) }
-        cache.evict(before: now.addingTimeInterval(-ScanCache.retention))
+        cache.evict(before: retentionCutoff)
         return cache
     }
 

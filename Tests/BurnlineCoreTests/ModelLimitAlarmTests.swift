@@ -24,6 +24,11 @@ private func fable(_ percent: Double, _ severity: String,
                                  resetsAt: resetsAt)
 }
 
+private func opus(_ percent: Double, _ severity: String) -> UsageUtilization.ScopedLimit {
+    UsageUtilization.ScopedLimit(percent: percent, severity: severity, modelName: "Opus",
+                                 resetsAt: alarmWindowEnd)
+}
+
 private func alarmSnapshot(_ scoped: UsageUtilization.ScopedLimit...,
                            regrant: Snapshot.Regrant? = nil) -> Snapshot {
     let window = Window(start: alarmWindowStart, end: alarmWindowEnd, now: alarmNow)
@@ -126,6 +131,14 @@ private let sean2026_11_26 = """
                                   ceiling: .sixty) == PollDecision.elevated)
 }
 
+/// The rate follows the fullest limit; the row follows the grade.
+@Test func theRefreshFollowsTheFullestModelLimitNotTheOneTheRowShows() {
+    let snapshot = alarmSnapshot(opus(90, "warning"), fable(97, "normal"))
+    #expect(snapshot.scopedWeekly?.modelName == "Opus")
+    #expect(snapshot.highestScopedPercent == 97)
+    #expect(alarmSnapshot().highestScopedPercent == nil)
+}
+
 // MARK: - The notification
 
 @Test func aCriticalModelLimitNotifiesOnceWithItsNameAndReset() {
@@ -152,6 +165,24 @@ private let sean2026_11_26 = """
     // new: the critical alert already went out this allowance.
     let back = evaluate(alarmSnapshot(fable(91, "warning")), marks: critical.marks)
     #expect(back.emissions.isEmpty)
+}
+
+/// Each model stops on its own, so each gets its own alert. One mark for all
+/// of them kept the second silent for the rest of the week.
+@Test func aSecondModelReachingTheSameGradeNotifiesToo() {
+    let first = evaluate(alarmSnapshot(fable(94, "critical")))
+    let both = alarmSnapshot(fable(95, "critical"), opus(93, "critical"))
+    let second = evaluate(both, marks: first.marks)
+    #expect(second.emissions.map(\.title) == ["Opus weekly limit at 93%"])
+    #expect(evaluate(both, marks: second.marks).emissions.isEmpty)
+}
+
+/// Two at once are two notifications. macOS replaces one that shares its
+/// identifier, so a shared one would show only the last.
+@Test func twoModelsRaisedTogetherAreTwoNotifications() {
+    let fired = evaluate(alarmSnapshot(fable(94, "critical"), opus(85, "warning"))).emissions
+    #expect(fired.map(\.title) == ["Fable weekly limit at 94%", "Opus weekly limit at 85%"])
+    #expect(Set(fired.map(\.identifier)).count == 2)
 }
 
 @Test func aNormalModelLimitNeverNotifies() {
@@ -204,5 +235,20 @@ private let sean2026_11_26 = """
     let marks = try JSONDecoder().decode(NotificationMarks.self, from: Data(v2.utf8))
     #expect(marks.isCompatible)
     #expect(marks.weekly?.threshold == 90)
-    #expect(marks.modelWeekly == nil)
+    #expect(marks.modelLimits == nil)
+}
+
+/// 1.11 wrote one unnamed mark. The file must still load, or every other
+/// signal would fire again too.
+@Test func marksWrittenByOneElevenKeepTheirOtherSignals() throws {
+    let v2 = #"{"version":2,"weekly":{"resetsAt":1800604800,"threshold":90,"epochStartedAt":1800000000},"#
+        + #""modelWeekly":{"resetsAt":1800604800,"threshold":2,"epochStartedAt":1800000000}}"#
+    let marks = try JSONDecoder().decode(NotificationMarks.self, from: Data(v2.utf8))
+    #expect(marks.isCompatible)
+    #expect(marks.weekly?.threshold == 90)
+}
+
+@Test func aModelListedTwiceNotifiesOnce() {
+    let fired = evaluate(alarmSnapshot(fable(94, "critical"), fable(90, "critical"))).emissions
+    #expect(fired.map(\.title) == ["Fable weekly limit at 94%"])
 }

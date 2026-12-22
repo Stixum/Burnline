@@ -149,7 +149,11 @@ public struct HistoryStore: Sendable {
         let encoder = JSON.encoder
         for name in names.sorted() {
             let file = directory.appendingPathComponent(name)
-            let existing = (try? Data(contentsOf: file)) ?? Data()
+            // 🔴 Only a file that is not there may be started fresh. One that
+            // exists and cannot be read (permissions, an I/O error) throws:
+            // read as empty, it was replaced by the new rows alone.
+            let existing = FileManager.default.fileExists(atPath: file.path)
+                ? try Data(contentsOf: file) : Data()
             var buffer = Data()
             var dropped = false
             for line in existing.split(separator: newline) {
@@ -200,7 +204,9 @@ public struct HistoryStore: Sendable {
         try appendData(buffer, to: url("windows.jsonl"))
     }
 
-    /// Rewrites `windows.jsonl` whole, atomically.
+    /// Rewrites `windows.jsonl` whole, atomically. A line that will not decode
+    /// is kept byte for byte, as in `replaceRows`, and a file that exists but
+    /// cannot be read throws.
     ///
     /// ⚠️ One of two non-append writes to a `.jsonl` in this directory (the
     /// other is `replaceRows`), used for two jobs: dropping rows whose GRID the
@@ -214,12 +220,30 @@ public struct HistoryStore: Sendable {
     public func replaceWindows(_ rows: [WindowRow]) throws {
         createDirectory()
         let encoder = JSON.encoder
+        let decoder = JSON.decoder
+        let file = url("windows.jsonl")
+        let existing = FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : Data()
         var buffer = Data()
+        for line in existing.split(separator: newline)
+        where (try? decoder.decode(WindowRow.self, from: Data(line))) == nil {
+            buffer.append(contentsOf: line)
+            buffer.append(newline)
+        }
         for row in rows {
             buffer.append(try encoder.encode(row))
             buffer.append(newline)
         }
-        try buffer.write(to: url("windows.jsonl"), options: .atomic)
+        try buffer.write(to: file, options: .atomic)
+    }
+
+    /// `replaceWindows`, with the file as it was kept beside it first
+    /// (`windows.jsonl.before-<epoch>-<id>`), never deleted. For dropping rows
+    /// that carry Anthropic's own figure. Throws, changing nothing, when the
+    /// copy cannot be made.
+    public func replaceWindowsKeepingACopy(_ rows: [WindowRow]) throws {
+        let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.copyItem(at: url("windows.jsonl"), to: url("windows.jsonl.before-\(stamp)"))
+        try replaceWindows(rows)
     }
 
     public func loadWindows() throws -> [WindowRow] {
