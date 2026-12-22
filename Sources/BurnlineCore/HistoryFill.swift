@@ -15,7 +15,15 @@ public struct HistoryFill: Sendable {
     /// No default root on purpose: a fill that silently walked the real
     /// transcripts is not something a test should be able to do by omission.
     public init(rootURL: URL) {
+        self.init(rootURL: rootURL, clock: { Date() })
+    }
+
+    /// The Mac's clock. Only a test passes another one.
+    private let clock: @Sendable () -> Date
+
+    init(rootURL: URL, clock: @escaping @Sendable () -> Date) {
         self.rootURL = rootURL
+        self.clock = clock
     }
 
     public struct Result: Equatable, Sendable {
@@ -95,7 +103,7 @@ public struct HistoryFill: Sendable {
     /// As above, reporting after each candidate file is consumed.
     public func cells(from: Date, to: Date,
                       onProgress: @Sendable (Progress) -> Void) throws -> Result {
-        let readStartedAt = Date()
+        let readStartedAt = clock()
         let parser = TranscriptParser()
         let step = Int(Bucket.seconds)
         var totals: [Cell: TokenCounts] = [:]

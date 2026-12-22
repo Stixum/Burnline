@@ -22,6 +22,9 @@ import Foundation
 public actor HistoryWriter {
     private let store: HistoryStore
     private let schedule: ResetSchedule
+    /// The Mac's clock. Only a test passes another one, to run a commit as a
+    /// Mac whose clock is wrong would.
+    private let clock: @Sendable () -> Date
     private var coverage: Coverage
     private var anchor: Date?
     private var hasEverObservedAReset: Bool
@@ -47,6 +50,11 @@ public actor HistoryWriter {
     /// `loadWindows` and `loadCoverage` all return empty defaults rather than
     /// throwing when absent, so a first launch needs no special case.
     public init(store: HistoryStore, schedule: ResetSchedule) {
+        self.init(store: store, schedule: schedule, clock: { Date() })
+    }
+
+    init(store: HistoryStore, schedule: ResetSchedule, clock: @escaping @Sendable () -> Date) {
+        self.clock = clock
         self.store = store
         self.schedule = schedule
         self.coverage = (try? store.loadCoverage()) ?? Coverage(records: [])
@@ -81,7 +89,7 @@ public actor HistoryWriter {
         // One `now` for the whole commit, taken inside the actor: `commit` has
         // no `now` parameter because a caller's clock is exactly the input that
         // must not be able to claim an unclosed bucket.
-        let now = Date()
+        let now = clock()
         let payload = HistoryArchive.Payload(
             rows: named(payload.rows, workingDirectories: payload.workingDirectories),
             span: payload.span, truncated: payload.truncated,
@@ -280,7 +288,7 @@ public actor HistoryWriter {
 
     private func appendRowsThenCoverage(payload: HistoryArchive.Payload,
                                         filledBy: String, now: Date) {
-        let fresh = payload.rows.filter { !coverage.contains($0.bucket) }
+        let fresh = neverSmaller(payload.rows.filter { !coverage.contains($0.bucket) })
 
         // 🔴 Rows first, then the claim. A torn write then under-claims
         // coverage — the next fill rewrites those rows and dedupe-on-read
@@ -317,6 +325,30 @@ public actor HistoryWriter {
         }
     }
 
+    /// `rows`, each at least what the archive already holds for its key, field
+    /// by field; one that adds nothing is left out.
+    ///
+    /// 🔴 The last row on a key wins, so a smaller one written over a larger
+    /// loses usage for good, and an uncovered bucket can hold a complete row:
+    /// a withdrawal leaves its rows in place, and a transcript deleted since
+    /// cannot be read again. Two reads of the same append-only transcripts are
+    /// each at most the truth, so the larger is always the better one. A true
+    /// over-count (a superseded parser's) is `heal`'s to replace, not this.
+    private func neverSmaller(_ rows: [HistoryRow]) -> [HistoryRow] {
+        guard let first = rows.map(\.bucket).min(), let last = rows.map(\.bucket).max() else { return [] }
+        let range = Date(timeIntervalSince1970: Double(first))...Date(timeIntervalSince1970: Double(last))
+        let archived = Dictionary(((try? store.rows(in: range).rows) ?? []).map { ($0.key, $0) }) { $1 }
+        return rows.compactMap { row in
+            guard let held = archived[row.key] else { return row }
+            var row = row
+            row.input = max(row.input, held.input)
+            row.output = max(row.output, held.output)
+            row.cacheWrite = max(row.cacheWrite, held.cacheWrite)
+            row.cacheRead = max(row.cacheRead, held.cacheRead)
+            return row == held ? nil : row
+        }
+    }
+
     /// Takes back what a clock that was AHEAD claimed and closed.
     ///
     /// Every claim is clamped to the clock, so one that reaches past the last
@@ -328,8 +360,9 @@ public actor HistoryWriter {
     /// The whole claim goes, not only the part still ahead: by the time a
     /// relaunch sees it, some of what it never read may already be past.
     /// Bounded by what `ScanCache` still holds, less a day, so the next flush
-    /// restates every withdrawn bucket. The rows stay, and dedupe-on-read
-    /// resolves them. A withdrawal is a line in the log, never a rewrite.
+    /// restates every withdrawn bucket. The scanner discards a cache the wrong
+    /// clock trimmed, and the rows stay: `neverSmaller` lets a restated one only
+    /// grow. A withdrawal is a line in the log, never a rewrite.
     ///
     /// A week that has not ended is dropped from `windows.jsonl`, with a copy
     /// of the file kept, and is written again when it ends: its cells, its
@@ -366,6 +399,10 @@ public actor HistoryWriter {
     /// future, so a clock is checked before anything is taken back. A reset
     /// Anthropic reported is server time, and it is never more than a week
     /// ahead: a clock earlier than a week before it is the wrong one.
+    ///
+    /// ⚠️ One a few days behind can still fall inside that week and is
+    /// believed. It costs nothing lasting: the newest claims are taken back
+    /// and made again once it is right, from the same transcripts.
     ///
     /// With no reset ever seen there is nothing to check against, so only a
     /// claim the launch fill can still re-read is believed to be wrong.

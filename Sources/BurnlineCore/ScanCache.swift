@@ -49,13 +49,29 @@ public struct ScanCache: Equatable, Sendable, Codable {
 
     public var version: Int
     public var files: [String: FileState]
+    /// The bucket key below which cells were taken out of files that are still
+    /// here, 0 for none. 🔴 Such a file keeps its offset, so what it lost is
+    /// never read again: harmless while the clock moves forward, a silent hole
+    /// once it is set back. `isWhole(from:)` is the test.
+    ///
+    /// Nil is a cache from a build before this: nobody knows what it lost.
+    /// Optional with no version bump, so an older build still loads the file,
+    /// and drops the key when it saves.
+    public var trimmedBefore: Int?
 
-    public init(version: Int = ScanCache.currentVersion, files: [String: FileState] = [:]) {
+    public init(version: Int = ScanCache.currentVersion, files: [String: FileState] = [:],
+                trimmedBefore: Int? = nil) {
+        self.trimmedBefore = trimmedBefore
         self.version = version
         self.files = files
     }
 
     public var isCompatible: Bool { version == Self.currentVersion }
+
+    /// Whether every file here still holds all its cells since `cutoff`.
+    public func isWhole(from cutoff: Date) -> Bool {
+        files.isEmpty || (trimmedBefore ?? .max) <= Bucket.key(for: cutoff)
+    }
 
     /// Total weighted units in `[start, end)`, weighted at READ time.
     ///
@@ -116,14 +132,20 @@ public struct ScanCache: Equatable, Sendable, Codable {
     /// below the cutoff can never be counted again.
     public mutating func evict(before cutoff: Date) {
         let oldestKey = Bucket.key(for: cutoff)
+        var trimmed = false
         files = files.compactMapValues { state in
             guard state.modifiedAt >= cutoff else { return nil }
             var state = state
+            let held = state.cells.count
             state.cells = state.cells.filter { key, _ in
                 guard let key = Int(key) else { return false }
                 return key >= oldestKey
             }
+            if state.cells.count < held { trimmed = true }
             return state
         }
+        // Only when something went: moving it every quarter hour would rewrite
+        // the cache file all night on an idle Mac.
+        if trimmed { trimmedBefore = max(trimmedBefore ?? 0, oldestKey) }
     }
 }
