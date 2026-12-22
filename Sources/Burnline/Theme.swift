@@ -82,3 +82,25 @@ extension View {
             .foregroundStyle(Theme.textMuted)
     }
 }
+
+extension Binding where Value: Sendable {
+    /// The same binding, with animation off for whatever it changes.
+    ///
+    /// 🔴 For every `DisclosureGroup` in a `.windowResizability(.contentSize)`
+    /// window. On macOS 27 such a window does not follow a height change made
+    /// inside an animation: its minimum and maximum move to the new height, its
+    /// frame stays, and the content is cut off at both ends. `DisclosureGroup`
+    /// animates its own toggle, so opening Advanced hid "Cache read" and
+    /// "Output" (2026-12-22). Pinned by `DisclosureWindowWiringTests`.
+    ///
+    /// ⚠️ Not `self.transaction(_:)`: measured, `DisclosureGroup` still animates
+    /// through it and the window stays put. The write itself has to happen
+    /// inside `withTransaction`.
+    @MainActor var unanimated: Binding<Value> {
+        Binding(get: { wrappedValue }, set: { value in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { wrappedValue = value }
+        })
+    }
+}
