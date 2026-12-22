@@ -35,12 +35,14 @@ private func appSources() throws -> [(name: String, text: String)] {
 @Test func everyDisclosureOpensWithoutAnimationSoItsWindowCanFollow() throws {
     var found = 0
     for source in try appSources() {
-        for piece in source.text.components(separatedBy: "DisclosureGroup(").dropFirst() {
+        // With arguments, or as `DisclosureGroup { … } label: { … }`, which has
+        // none and always animates.
+        for control in source.text.matches(of: /\bDisclosureGroup ?(?=[({])/) {
             found += 1
             // The arguments end where the content closure begins.
-            let arguments = piece.prefix { $0 != "{" }
+            let arguments = source.text[control.range.upperBound...].prefix { $0 != "{" }
             #expect(arguments.contains(/isExpanded: \$\w+\.unanimated\)/),
-                    "\(source.name): DisclosureGroup(\(arguments)")
+                    "\(source.name): DisclosureGroup\(arguments)")
         }
     }
     // Advanced in Settings, and "Set up manually" in Setup.
