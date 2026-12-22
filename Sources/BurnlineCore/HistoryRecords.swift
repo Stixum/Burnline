@@ -166,18 +166,24 @@ public struct CoverageRecord: Equatable, Sendable, Codable {
     /// False when this range was reconstructed after `coverage.jsonl` was lost.
     /// Such a range cannot distinguish a gap from an idle week.
     public var verified: Bool
+    /// True on a line that takes a claim BACK: `HistoryWriter` found it reached
+    /// past the present, so the clock that made it was ahead. Nil otherwise,
+    /// so an ordinary line is unchanged. A version that does not know this
+    /// field reads such a line as a claim over buckets already claimed.
+    public var withdrawn: Bool?
 
     public init(from: Int, through: Int, filledBy: String,
-                truncated: Bool = false, verified: Bool = true) {
+                truncated: Bool = false, verified: Bool = true, withdrawn: Bool? = nil) {
         self.from = from
         self.through = through
         self.filledBy = filledBy
         self.truncated = truncated
         self.verified = verified
+        self.withdrawn = withdrawn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case from, through, filledBy, truncated, verified
+        case from, through, filledBy, truncated, verified, withdrawn
     }
 
     // Absent `truncated`/`verified`/`filledBy` decode to sensible defaults
@@ -194,6 +200,7 @@ public struct CoverageRecord: Equatable, Sendable, Codable {
         filledBy = try container.decodeIfPresent(String.self, forKey: .filledBy) ?? "unknown"
         truncated = try container.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
         verified = try container.decodeIfPresent(Bool.self, forKey: .verified) ?? true
+        withdrawn = try container.decodeIfPresent(Bool.self, forKey: .withdrawn)
     }
 }
 

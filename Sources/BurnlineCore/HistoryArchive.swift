@@ -18,6 +18,9 @@ public enum HistoryArchive {
         /// Encoded folder → the `cwd` values its transcripts named: the
         /// evidence the writer names a folder from.
         public let workingDirectories: [String: Set<String>]
+        /// When the read behind `rows` began, for a caller whose read takes a
+        /// while. Nil for the flush, whose `span` already stops at its scan.
+        public let readStartedAt: Date?
 
         /// Explicit and public — the memberwise init is internal, and callers
         /// in other modules must construct this for the fill path.
@@ -26,7 +29,8 @@ public enum HistoryArchive {
         }
 
         public init(rows: [HistoryRow], span: ClosedRange<Int>?, truncated: Bool,
-                    workingDirectories: [String: Set<String>]) {
+                    workingDirectories: [String: Set<String>], readStartedAt: Date? = nil) {
+            self.readStartedAt = readStartedAt
             self.rows = rows
             self.span = span
             self.truncated = truncated
@@ -35,9 +39,15 @@ public enum HistoryArchive {
 
         /// The fill path's payload. Use this rather than `rows:` alone, which
         /// would drop the evidence the folders are named from.
+        ///
+        /// 🔴 A fill that opened no file claims nothing. It does not throw when
+        /// the transcript folder is missing or unreadable (a disk not mounted
+        /// yet at login), and claimed from that, up to 31 days were marked
+        /// archived and never read again. The cost is small: a stretch with
+        /// truly nothing in it is asked for again at the next launch.
         public init(fill: HistoryFill.Result, span: ClosedRange<Int>?) {
-            self.init(rows: fill.rows, span: span, truncated: fill.truncated,
-                      workingDirectories: fill.workingDirectories)
+            self.init(rows: fill.rows, span: fill.filesOpened > 0 ? span : nil, truncated: fill.truncated,
+                      workingDirectories: fill.workingDirectories, readStartedAt: fill.readStartedAt)
         }
     }
 

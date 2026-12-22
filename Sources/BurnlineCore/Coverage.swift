@@ -27,13 +27,33 @@ public struct Coverage: Equatable, Sendable {
 
     public init(records: [CoverageRecord]) {
         self.records = records
-        // Skip inverted records rather than trusting the file.
-        self.indexRanges = Coverage.merge(
-            records.compactMap { record in
-                let lo = Coverage.index(record.from), hi = Coverage.index(record.through)
-                return lo <= hi ? lo...hi : nil
+        // In log order, because a withdrawal takes back only what was claimed
+        // before it: the same buckets are claimed again once they are read.
+        var settled: [ClosedRange<Int>] = []
+        var claims: [ClosedRange<Int>] = []
+        for record in records {
+            // Skip inverted records rather than trusting the file.
+            let lo = Coverage.index(record.from), hi = Coverage.index(record.through)
+            guard lo <= hi else { continue }
+            if record.withdrawn == true {
+                settled = Coverage.subtract(lo...hi, from: Coverage.merge(settled + claims))
+                claims = []
+            } else {
+                claims.append(lo...hi)
             }
-        )
+        }
+        self.indexRanges = Coverage.merge(settled + claims)
+    }
+
+    private static func subtract(_ hole: ClosedRange<Int>,
+                                 from ranges: [ClosedRange<Int>]) -> [ClosedRange<Int>] {
+        ranges.flatMap { range -> [ClosedRange<Int>] in
+            guard range.overlaps(hole) else { return [range] }
+            var left: [ClosedRange<Int>] = []
+            if range.lowerBound < hole.lowerBound { left.append(range.lowerBound...(hole.lowerBound - 1)) }
+            if range.upperBound > hole.upperBound { left.append((hole.upperBound + 1)...range.upperBound) }
+            return left
+        }
     }
 
     /// Covered ranges, back in epoch seconds for callers and display.

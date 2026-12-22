@@ -29,13 +29,17 @@ public struct HistoryFill: Sendable {
         /// Encoded folder → the `cwd` values its transcripts named. `rows`
         /// carry the folder as `project`; `HistoryWriter` names them.
         public let workingDirectories: [String: Set<String>]
+        /// When the read began. A bucket that closed after this was not read
+        /// to its end, so `HistoryWriter` does not let it be claimed.
+        public let readStartedAt: Date?
 
         public init(rows: [HistoryRow], truncated: Bool, filesOpened: Int) {
             self.init(rows: rows, truncated: truncated, filesOpened: filesOpened, workingDirectories: [:])
         }
 
         public init(rows: [HistoryRow], truncated: Bool, filesOpened: Int,
-                    workingDirectories: [String: Set<String>]) {
+                    workingDirectories: [String: Set<String>], readStartedAt: Date? = nil) {
+            self.readStartedAt = readStartedAt
             self.rows = rows
             self.truncated = truncated
             self.filesOpened = filesOpened
@@ -91,6 +95,7 @@ public struct HistoryFill: Sendable {
     /// As above, reporting after each candidate file is consumed.
     public func cells(from: Date, to: Date,
                       onProgress: @Sendable (Progress) -> Void) throws -> Result {
+        let readStartedAt = Date()
         let parser = TranscriptParser()
         let step = Int(Bucket.seconds)
         var totals: [Cell: TokenCounts] = [:]
@@ -153,7 +158,8 @@ public struct HistoryFill: Sendable {
         return Result(rows: rows,
                       truncated: (oldest ?? .distantFuture) > from,
                       filesOpened: filesOpened,
-                      workingDirectories: directories)
+                      workingDirectories: directories,
+                      readStartedAt: readStartedAt)
     }
 
     /// Every record in the buckets a coverage range names, folded into rows.
@@ -183,7 +189,8 @@ public struct HistoryFill: Sendable {
         return Result(rows: read.rows.filter { range.contains($0.bucket) },
                       truncated: read.truncated,
                       filesOpened: read.filesOpened,
-                      workingDirectories: read.workingDirectories)
+                      workingDirectories: read.workingDirectories,
+                      readStartedAt: read.readStartedAt)
     }
 
     /// Every file this range could possibly draw from, in enumeration order.

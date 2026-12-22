@@ -85,7 +85,8 @@ public actor HistoryWriter {
         let payload = HistoryArchive.Payload(
             rows: named(payload.rows, workingDirectories: payload.workingDirectories),
             span: payload.span, truncated: payload.truncated,
-            workingDirectories: payload.workingDirectories)
+            workingDirectories: payload.workingDirectories, readStartedAt: payload.readStartedAt)
+        withdrawTheFuture(now: now)
         appendRowsThenCoverage(payload: payload, filledBy: filledBy, now: now)
         if let observation { advanceAnchor(to: observation.resetsAt) }
         writeCompletedWindows(now: now)
@@ -295,7 +296,11 @@ public actor HistoryWriter {
         // Rows in an unclosed bucket are harmless — the next flush restates
         // that bucket in full — so they are kept even when there is nothing to
         // claim.
-        guard let claim = clamped(payload.span, now: now) else { return }
+        //
+        // 🔴 Clamped to when the read BEGAN, not to now. A launch fill reads
+        // for 15 to 45 seconds; a bucket that closed meanwhile was read while
+        // still filling, and claimed whole it lost the rest.
+        guard let claim = clamped(payload.span, now: min(now, payload.readStartedAt ?? now)) else { return }
 
         // `truncated` is carried through: a fill that could not reach the start
         // of its range still claims the FULL requested range, which is what
@@ -310,6 +315,65 @@ public actor HistoryWriter {
             // In-memory coverage stays in step with the log: claiming a range
             // that was never written is the one mistake with no remedy.
         }
+    }
+
+    /// Takes back what a clock that was AHEAD claimed and closed.
+    ///
+    /// Every claim is clamped to the clock, so one that reaches past the last
+    /// closed bucket was made when the clock said something later. One flush
+    /// with the clock three days ahead marked those days archived, and once it
+    /// was right their usage was never written, with no gap flagged. A week
+    /// closed early kept its half-week totals for good.
+    ///
+    /// The whole claim goes, not only the part still ahead: by the time a
+    /// relaunch sees it, some of what it never read may already be past.
+    /// Bounded by what `ScanCache` still holds, less a day, so the next flush
+    /// restates every withdrawn bucket. The rows stay, and dedupe-on-read
+    /// resolves them. A withdrawal is a line in the log, never a rewrite.
+    ///
+    /// A week that has not ended is dropped from `windows.jsonl`, with a copy
+    /// of the file kept, and is written again when it ends: its cells, its
+    /// readings and its coverage are all still here.
+    ///
+    /// ⚠️ Not caught: a relaunch only after the wrong date has passed. By then
+    /// the claim looks like any other.
+    private func withdrawTheFuture(now: Date) {
+        let lastClosed = lastClosedBucketStart(now)
+        let claimedThrough = coverage.ranges.last?.upperBound ?? lastClosed
+        guard clockCanBeBelieved(now: now, claimedThrough: claimedThrough) else { return }
+
+        if claimedThrough > lastClosed {
+            // Only since the last withdrawal: a claim taken back once stays in
+            // the log, and must not take newer ones with it.
+            let ahead = coverage.records.reversed().prefix { $0.withdrawn != true }
+                .filter { $0.through > lastClosed }
+            let held = Int(now.addingTimeInterval(86_400 - ScanCache.retention).timeIntervalSince1970)
+            let from = min(max(ahead.map(\.from).min() ?? lastClosed, held),
+                           lastClosed + Int(Bucket.seconds))
+            let record = CoverageRecord(from: from, through: claimedThrough, filledBy: "clock", withdrawn: true)
+            guard (try? store.appendCoverage(record)) != nil else { return }
+            coverage = coverage.adding(record)
+            revision += 1
+        }
+
+        let windows = (try? store.loadWindows()) ?? []
+        let ended = windows.filter { $0.end <= now.addingTimeInterval(WindowLedger.sameResetTolerance) }
+        guard ended.count < windows.count else { return }
+        if (try? store.replaceWindowsKeepingACopy(ended)) != nil { revision += 1 }
+    }
+
+    /// 🔴 A clock that is BEHIND makes the whole true archive look like the
+    /// future, so a clock is checked before anything is taken back. A reset
+    /// Anthropic reported is server time, and it is never more than a week
+    /// ahead: a clock earlier than a week before it is the wrong one.
+    ///
+    /// With no reset ever seen there is nothing to check against, so only a
+    /// claim the launch fill can still re-read is believed to be wrong.
+    private func clockCanBeBelieved(now: Date, claimedThrough: Int) -> Bool {
+        guard let anchor else {
+            return Double(claimedThrough) - now.timeIntervalSince1970 <= Self.fillHorizon
+        }
+        return now >= anchor.addingTimeInterval(-SnapshotBuilder.weekSeconds)
     }
 
     /// 🔴 A span may never extend past the last CLOSED bucket.

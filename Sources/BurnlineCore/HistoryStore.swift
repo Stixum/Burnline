@@ -149,7 +149,11 @@ public struct HistoryStore: Sendable {
         let encoder = JSON.encoder
         for name in names.sorted() {
             let file = directory.appendingPathComponent(name)
-            let existing = (try? Data(contentsOf: file)) ?? Data()
+            // 🔴 Only a file that is not there may be started fresh. One that
+            // exists and cannot be read (permissions, an I/O error) throws:
+            // read as empty, it was replaced by the new rows alone.
+            let existing = FileManager.default.fileExists(atPath: file.path)
+                ? try Data(contentsOf: file) : Data()
             var buffer = Data()
             var dropped = false
             for line in existing.split(separator: newline) {
@@ -220,6 +224,16 @@ public struct HistoryStore: Sendable {
             buffer.append(newline)
         }
         try buffer.write(to: url("windows.jsonl"), options: .atomic)
+    }
+
+    /// `replaceWindows`, with the file as it was kept beside it first
+    /// (`windows.jsonl.before-<epoch>-<id>`), never deleted. For dropping rows
+    /// that carry Anthropic's own figure. Throws, changing nothing, when the
+    /// copy cannot be made.
+    public func replaceWindowsKeepingACopy(_ rows: [WindowRow]) throws {
+        let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.copyItem(at: url("windows.jsonl"), to: url("windows.jsonl.before-\(stamp)"))
+        try replaceWindows(rows)
     }
 
     public func loadWindows() throws -> [WindowRow] {
