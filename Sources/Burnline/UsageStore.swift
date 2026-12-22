@@ -848,7 +848,7 @@ final class UsageStore {
                                          rateLimit: capture,
                                          now: Date(), isScanning: isScanning,
                                          rejected: resolution.rejected,
-                                         scopedWeekly: utilization?.scopedWeekly,
+                                         scopedLimits: utilization?.scopedLimits ?? [],
                                          regrant: resolution.regrant,
                                          authBlock: authBlock,
                                          extraUsage: utilization?.extraUsage,

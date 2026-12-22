@@ -24,14 +24,14 @@ private func fable(_ percent: Double, _ severity: String,
                                  resetsAt: resetsAt)
 }
 
-private func alarmSnapshot(_ scoped: UsageUtilization.ScopedLimit?,
+private func alarmSnapshot(_ scoped: UsageUtilization.ScopedLimit...,
                            regrant: Snapshot.Regrant? = nil) -> Snapshot {
     let window = Window(start: alarmWindowStart, end: alarmWindowEnd, now: alarmNow)
     return Snapshot(window: window, targetPercent: window.targetPercent,
                     estimatedPercent: 74, projectedPercent: nil,
                     unitsInWindow: 0, calibrationAge: nil,
                     source: .live(capturedAt: alarmNow), isScanning: false,
-                    scopedWeekly: scoped, regrant: regrant)
+                    scopedLimits: scoped, regrant: regrant)
 }
 
 // Thresholds the all-models figure (74) does not reach, so only the model
@@ -105,7 +105,7 @@ private let sean2026_11_26 = """
 @Test func theModelLimitKeepsItsSeverityAndResetInstant() throws {
     let utilization = try JSONDecoder().decode(UsageUtilization.self,
                                                from: Data(sean2026_11_26.utf8))
-    let scoped = try #require(utilization.scopedWeekly)
+    let scoped = try #require(utilization.scopedLimits.first)
     #expect(scoped.rowStyle == .critical)
     let reset = try #require(scoped.resetsAt)
     #expect(abs(reset.timeIntervalSince1970 - 1_795_762_800.403) < 0.01)
@@ -171,6 +171,16 @@ private let sean2026_11_26 = """
     #expect(evaluate(alarmSnapshot(lastWeek)).emissions.isEmpty)
     let undated = fable(94, "critical", resetsAt: nil)
     #expect(evaluate(alarmSnapshot(undated)).emissions.isEmpty)
+}
+
+/// The row's pick can reset on another day. A limit that resets with this
+/// window still notifies behind it.
+@Test func aLimitOnAnotherResetDoesNotSilenceTheOneInThisWindow() {
+    let other = fable(94, "critical", resetsAt: alarmWindowEnd.addingTimeInterval(-2 * 86_400))
+    let here = UsageUtilization.ScopedLimit(percent: 85, severity: "warning", modelName: "Opus",
+                                            resetsAt: alarmWindowEnd)
+    let fired = evaluate(alarmSnapshot(other, here)).emissions
+    #expect(fired.map(\.title) == ["Opus weekly limit at 85%"])
 }
 
 @Test func aModelLimitReportedASecondOffTheWindowEndStillNotifies() {

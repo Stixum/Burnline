@@ -144,7 +144,7 @@ if let onDiskSource {
     }
 }
 // 🔴 EVERY argument `UsageStore.rebuild` passes, passed here too — including
-// `scopedWeekly`, which nothing in this file reads back off the snapshot.
+// `scopedLimits`, which nothing in this file reads back off the snapshot.
 //
 // The rule is not "the probe computes the same numbers", it is that the probe
 // must never DISAGREE with the app; a snapshot that is merely equivalent is how
@@ -157,7 +157,7 @@ if let onDiskSource {
 let snapshot = SnapshotBuilder.build(cache: cache, settings: settings,
                                      rateLimit: capture, now: now, isScanning: false,
                                      rejected: resolution.rejected,
-                                     scopedWeekly: utilization?.scopedWeekly,
+                                     scopedLimits: utilization?.scopedLimits ?? [],
                                      regrant: resolution.regrant,
                                      extraUsage: utilization?.extraUsage,
                                      planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
