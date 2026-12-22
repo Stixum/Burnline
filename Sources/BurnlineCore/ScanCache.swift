@@ -82,13 +82,13 @@ public struct ScanCache: Equatable, Sendable, Codable {
     public func units(from start: Date, to end: Date, weights: Weights) -> Double {
         let lower = Bucket.key(for: start)
         let upper = Bucket.key(for: end)
-        let resolved = ConsumptionModel.ResolvedMultipliers(models: modelsPresent, weights: weights)
+        let resolved = ConsumptionModel.ResolvedRates(models: modelsPresent, weights: weights)
         var total = 0.0
         for state in files.values {
             for (rawKey, byModel) in state.cells {
                 guard let key = Int(rawKey), key >= lower, key < upper else { continue }
                 for (model, counts) in byModel {
-                    total += ConsumptionModel.units(for: counts, multiplier: resolved[model],
+                    total += ConsumptionModel.units(for: counts, rate: resolved[model],
                                                     weights: weights)
                 }
             }
@@ -111,7 +111,7 @@ public struct ScanCache: Equatable, Sendable, Codable {
         return totals
     }
 
-    /// Every model id in the cache, for one-shot multiplier resolution.
+    /// Every model id in the cache, for one-shot rate resolution.
     var modelsPresent: Set<String> {
         var models = Set<String>()
         for state in files.values {

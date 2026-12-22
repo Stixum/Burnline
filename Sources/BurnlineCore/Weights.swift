@@ -4,10 +4,19 @@ import Foundation
 public struct ModelMultiplier: Equatable, Sendable, Codable {
     public var match: String
     public var multiplier: Double
+    /// What a cache read costs on this model, as a share of its input price.
+    /// Nil means the general `Weights.cacheRead`. Optional, so a list saved
+    /// before it existed still loads.
+    public var cacheRead: Double?
 
     public init(match: String, multiplier: Double) {
+        self.init(match: match, multiplier: multiplier, cacheRead: nil)
+    }
+
+    public init(match: String, multiplier: Double, cacheRead: Double?) {
         self.match = match
         self.multiplier = multiplier
+        self.cacheRead = cacheRead
     }
 }
 
@@ -20,6 +29,9 @@ public struct ModelMultiplier: Equatable, Sendable, Codable {
 public struct Weights: Equatable, Sendable, Codable {
     public var input: Double
     public var cacheWrite: Double
+    /// The general cache-read weight. At its default, a model with a price of
+    /// its own uses that instead. Any other number is the user's, and applies
+    /// to every model as typed. See `usesModelCacheReads`.
     public var cacheRead: Double
     public var output: Double
     /// Ordered — first substring match wins, so the result is deterministic.
@@ -60,10 +72,22 @@ public struct Weights: Equatable, Sendable, Codable {
             cacheRead: clamp(cacheRead),
             output: clamp(output),
             modelMultipliers: modelMultipliers.map {
-                ModelMultiplier(match: $0.match, multiplier: clamp($0.multiplier))
+                ModelMultiplier(match: $0.match, multiplier: clamp($0.multiplier),
+                                cacheRead: $0.cacheRead.map(clamp))
             },
             defaultMultiplier: clamp(defaultMultiplier)
         )
+    }
+
+    /// Whether each model's own cache-read price is in force: only while the
+    /// general weight is at its default, so an edited one is never overridden.
+    public var usesModelCacheReads: Bool { cacheRead == Weights.default.cacheRead }
+
+    /// The line under the "Cache read" field in Settings.
+    public var cacheReadExplanation: String {
+        usesModelCacheReads
+            ? "Newer models use their own lower cache read price. Change this number and it applies to every model."
+            : "Your number applies to every model. Set it back to \(Weights.default.cacheRead) to use each model's own price."
     }
 
     /// Every `modelMultipliers` list `default` has ever shipped, oldest first.
@@ -78,12 +102,28 @@ public struct Weights: Equatable, Sendable, Codable {
             ModelMultiplier(match: "sonnet", multiplier: 1.0),
             ModelMultiplier(match: "haiku", multiplier: 0.27),
         ],
+        // Prices of 2026-09-22, before cache reads were priced per model.
+        [
+            ModelMultiplier(match: "opus-5-5", multiplier: 2.0),
+            ModelMultiplier(match: "opus", multiplier: 2.5),
+            ModelMultiplier(match: "fable", multiplier: 5.0),
+            ModelMultiplier(match: "sonnet", multiplier: 1.0),
+            ModelMultiplier(match: "haiku", multiplier: 0.5),
+        ],
     ]
 
     /// Replaces a retired default multiplier list with the current one, and
     /// leaves any other list alone — a hand-edited file is a choice.
+    ///
+    /// The current list without its cache-read prices is one too: a version
+    /// from before they existed drops them when it saves, so going back to it
+    /// once would otherwise leave them missing for good.
     public func migrated() -> Weights {
-        guard Weights.retiredDefaultModelMultipliers.contains(modelMultipliers) else { return self }
+        let withoutCacheReads = Weights.default.modelMultipliers.map {
+            ModelMultiplier(match: $0.match, multiplier: $0.multiplier)
+        }
+        guard (Weights.retiredDefaultModelMultipliers + [withoutCacheReads]).contains(modelMultipliers)
+        else { return self }
         var copy = self
         copy.modelMultipliers = Weights.default.modelMultipliers
         return copy
@@ -94,15 +134,32 @@ public struct Weights: Equatable, Sendable, Codable {
         cacheWrite: 1.25,
         cacheRead: 0.1,
         output: 5.0,
-        // List price relative to Sonnet 5 ($2 / $10 per 1M), checked 2026-09-22.
-        // ⚠️ "opus-5-5" must precede "opus" — it is a substring match and the
-        // first match wins. Fable 5 and 5.1 share a price, so one entry covers
-        // both and the bare `fable` alias.
+        // List price relative to Sonnet 5 ($2 / $10 per 1M), and the cache-read
+        // price as a share of the model's own input price.
+        // Source: https://platform.claude.com/docs/en/about-claude/pricing,
+        // read 2026-12-21. Every model there charges 5 times input for output
+        // and 1.25 times input for a 5-minute cache write.
+        //
+        // ⚠️ Substring match, first match wins: a specific entry must come
+        // before the family entry it contains.
+        //
+        // Haiku 5.5 costs 5 times as much for a prompt over 100,000 tokens.
+        // The size of a prompt is not kept, so the lower price is always used.
         modelMultipliers: [
-            ModelMultiplier(match: "opus-5-5", multiplier: 2.0),
-            ModelMultiplier(match: "opus", multiplier: 2.5),
+            ModelMultiplier(match: "fable-5-2", multiplier: 4.0, cacheRead: 0.025),
+            ModelMultiplier(match: "mythos-5-2", multiplier: 4.0, cacheRead: 0.025),
+            ModelMultiplier(match: "fable-5-1", multiplier: 5.0, cacheRead: 0.025),
+            ModelMultiplier(match: "mythos-5-1", multiplier: 5.0, cacheRead: 0.025),
             ModelMultiplier(match: "fable", multiplier: 5.0),
+            ModelMultiplier(match: "mythos", multiplier: 5.0),
+            ModelMultiplier(match: "opus-5-6", multiplier: 2.0, cacheRead: 0.05),
+            ModelMultiplier(match: "opus-5-5", multiplier: 2.0, cacheRead: 0.05),
+            ModelMultiplier(match: "opus", multiplier: 2.5),
+            ModelMultiplier(match: "sonnet-5-6", multiplier: 1.0, cacheRead: 0.05),
+            ModelMultiplier(match: "sonnet-5-5", multiplier: 1.0, cacheRead: 0.05),
+            ModelMultiplier(match: "sonnet-4", multiplier: 1.5),
             ModelMultiplier(match: "sonnet", multiplier: 1.0),
+            ModelMultiplier(match: "haiku-5-5", multiplier: 0.05),
             ModelMultiplier(match: "haiku", multiplier: 0.5),
         ],
         defaultMultiplier: 1.0

@@ -130,7 +130,7 @@ private func polls(_ r: CaptureSelection.Resolution, now: TimeInterval) -> Bool 
 
 /// Minutes are enough: a clock set by hand is rarely a whole day out.
 @Test func aDateMinutesAheadIsRefusedToo() {
-    let r = CaptureSelection.resolve([proven(40, at: fixedAt + 120)], against: .empty, now: fixedAt)
+    let r = CaptureSelection.resolve([proven(40, at: fixedAt + 6 * 60)], against: .empty, now: fixedAt)
     #expect(r.candidates.map(\.isAheadOfTheClock) == [true])
     #expect(r.lastProvenAt(now: fixedAt) == nil)
 }
@@ -242,6 +242,136 @@ private func polls(_ r: CaptureSelection.Resolution, now: TimeInterval) -> Bool 
     let mark = try JSONDecoder().decode(RateLimitHighWater.self, from: Data(saved.utf8))
     #expect(mark.isCompatible)
     #expect(mark.sevenDay?.usedPercent == 40)
+}
+
+// MARK: - A source whose own clock runs a little ahead
+
+/// Claude Code in a container can stamp every reading a minute or two ahead of
+/// the Mac for as long as it runs. Refusing each one meant the source was never
+/// believed, a real re-grant included, and the refused dates piled up.
+@Test func aSourceRunningMinutesAheadIsBelievedAndNothingIsStored() throws {
+    var app = Rebuilds(mark: held(40, at: fixedAt - hour, provenAt: fixedAt - hour))
+    for pass in 0..<200 {
+        let now = fixedAt + Double(pass) * 30
+        let percent = pass < 100 ? 41.0 : 2
+        let r = try app.pass([proven(percent, at: now + 120)], now: now)
+        #expect(r.trusted?.sevenDay.usedPercent == percent)
+        #expect(try labelAge(r, now: now) == 0)
+        #expect(r.lastProvenAt(now: now) == now)
+        #expect(r.highWater.refusedDates == nil)
+        #expect(r.regrant == (pass < 100 ? nil : .init(startedAt: fixedAt + 3_000, startPercent: 2)))
+    }
+}
+
+/// Two sessions in that container: the one that spoke last still wins. Dating
+/// both "now" would have left it to the order of the files.
+@Test(arguments: [30.0, 90])
+func sessionsOfOneFastSourceKeepTheirOrder(olderLead: TimeInterval) {
+    let r = CaptureSelection.resolve([proven(40, at: fixedAt + olderLead), proven(2, at: fixedAt + 120)],
+                                     against: held(40, at: fixedAt - hour, provenAt: fixedAt - hour),
+                                     now: fixedAt)
+    #expect(r.trusted?.sevenDay.usedPercent == 2)
+    #expect(r.rejected == nil)
+}
+
+/// The lead belongs to the source that is ahead. The Mac's own dates beside it
+/// stay as they are, and a file left a whole day ahead does not count as lead.
+@Test func onlyTheFastSourcesDatesMoveAndOnlyByItsOwnLead() {
+    let r = CaptureSelection.resolve([proven(41, at: fixedAt - 30), clockReading(41, at: fixedAt + 120),
+                                      proven(41, at: dayAhead)],
+                                     against: .empty, now: fixedAt)
+    #expect(r.candidates.map(\.isAheadOfTheClock) == [false, false, true])
+    #expect(r.candidates[0].capture == proven(41, at: fixedAt - 30))
+    #expect(r.candidates[1].capture == clockReading(41, at: fixedAt))
+}
+
+/// A file left minutes ahead does not stay "just now": it ages from its own date.
+@Test func aFileLeftMinutesAheadAgesOnceTheClockPassesIt() throws {
+    var app = Rebuilds(mark: .empty)
+    let left = proven(40, at: fixedAt + 120)
+    #expect(try labelAge(app.pass([left], now: fixedAt), now: fixedAt) == 0)
+    let now = fixedAt + 600
+    #expect(try labelAge(app.pass([left], now: now), now: now) == 480)
+}
+
+/// Further ahead is still refused, and the list of dates stays short. The date
+/// of a file that is still on disk is never the one dropped.
+@Test func aSourceAnHourAheadCannotFillTheMarkFile() throws {
+    var app = Rebuilds(mark: held(40, at: fixedAt - hour, provenAt: fixedAt - hour))
+    let left = proven(12, at: fixedAt + 7 * 60)
+    for pass in 0..<400 {
+        let now = fixedAt + Double(pass) * 30
+        let r = try app.pass([left, proven(40, at: now + hour)], now: now)
+        let dates = try #require(r.highWater.refusedDates)
+        #expect(dates.count <= ClockSkew.rememberedDates + 2)
+        #expect(dates.contains(left.capturedAt))
+        #expect(r.trusted?.sevenDay.usedPercent == 40)
+    }
+    #expect(app.mark.refusedDates?.count == ClockSkew.rememberedDates + 2)
+    // What is dropped is what the clock reaches first: the rest is the danger.
+    #expect(app.mark.refusedDates?.contains(fixedAt + 398 * 30 + hour) == true)
+}
+
+// MARK: - Saying so
+
+/// Burnline was closed while the clock was ahead, so the newest real reading
+/// has a date that cannot be believed. An older one is shown, and the row says
+/// another figure was left out.
+@Test func aNewerFigureDatedAheadIsReportedWhenAnOlderOneIsShown() throws {
+    let files = [proven(40, at: dayAhead), proven(35, at: fixedAt - 5)]
+    var app = Rebuilds(mark: held(30, at: fixedAt - hour, provenAt: fixedAt - hour))
+    let r = try app.pass(files, now: fixedAt)
+    let row = try #require(r.rejected)
+    #expect(row.rowValue == "said 40%, kept 35%")
+    #expect(row.rowLabel == "Reading ignored")
+    #expect(row.explanation.contains("ahead of this Mac's clock"))
+    // The other reasons are not this one.
+    #expect(!row.explanation.contains("re-granted"))
+
+    // It stays until a true reading catches up.
+    #expect(try app.pass(files, now: fixedAt + hour).rejected == row)
+    let now = fixedAt + 2 * hour
+    #expect(try app.pass(files + [proven(41, at: now)], now: now).rejected == nil)
+}
+
+/// Several left out: the highest is the one that can be newest.
+@Test func theHighestFigureDatedAheadIsTheOneReported() {
+    let r = CaptureSelection.resolve([proven(45, at: dayAhead - hour), proven(40, at: dayAhead), proven(35, at: fixedAt - 5)],
+                                     against: held(30, at: fixedAt - hour, provenAt: fixedAt - hour), now: fixedAt)
+    #expect(r.rejected?.rowValue == "said 45%, kept 35%")
+}
+
+/// An older file with a true date is outranked as it always was, with no row.
+@Test func aHigherFigureWithATrueOlderDateIsNotCalledDatedAhead() {
+    let r = CaptureSelection.resolve([proven(40, at: fixedAt - 600), proven(35, at: fixedAt - 5)],
+                                     against: held(30, at: fixedAt - hour, provenAt: fixedAt - hour), now: fixedAt)
+    #expect(r.trusted?.sevenDay.usedPercent == 35)
+    #expect(r.rejected == nil)
+}
+
+/// With nothing better on disk, no figure is left out for its date.
+@Test func filesThatAreAllDatedAheadReportNothing() throws {
+    let files = [proven(35, at: dayAhead - hour), proven(40, at: dayAhead)]
+    var app = Rebuilds(mark: held(30, at: fixedAt - hour, provenAt: fixedAt - hour))
+    #expect(try app.pass(files, now: fixedAt).rejected == nil)
+    let r = try app.pass(files, now: fixedAt + 30)
+    #expect(r.trusted?.sevenDay.usedPercent == 40)
+    #expect(r.rejected == nil)
+}
+
+/// A lower one, or one from before a re-grant, is an old reading like any other
+/// left on disk: nothing newer is being hidden.
+@Test func anOldFigureDatedAheadIsNotReported() throws {
+    let lower = CaptureSelection.resolve([proven(12, at: dayAhead), proven(35, at: fixedAt - 5)],
+                                         against: held(30, at: fixedAt - hour, provenAt: fixedAt - hour),
+                                         now: fixedAt)
+    #expect(lower.rejected == nil)
+
+    var app = Rebuilds(mark: held(40, at: fixedAt - hour, provenAt: fixedAt - hour))
+    for pass in 0..<3 {
+        let now = fixedAt + Double(pass) * 30
+        #expect(try app.pass([proven(40, at: dayAhead), proven(2, at: fixedAt - 5)], now: now).rejected == nil)
+    }
 }
 
 // MARK: - What must not change

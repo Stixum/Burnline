@@ -17,9 +17,9 @@ private func record(model: String, input: Int = 0, output: Int = 0,
     #expect(abs(ConsumptionModel.units(for: sonnet, weights: weights) - 300) < 1e-9)
 }
 
-// Price-proportional against Sonnet 5 ($2 / $10 per 1M). Every current model
-// id, plus the bare aliases Claude Code writes into transcripts. Fable 5 and
-// 5.1 share one price, so one "fable" entry covers both.
+// Price-proportional against Sonnet 5 ($2 / $10 per 1M), plus the bare aliases
+// Claude Code writes into transcripts. Every token class of every model is
+// checked against its dollar price in ModelWeightsTests.
 @Test(arguments: [
     ("claude-sonnet-5", 1.0), ("sonnet", 1.0),
     ("claude-opus-5", 2.5), ("claude-opus-4-8", 2.5), ("opus", 2.5),
@@ -28,7 +28,7 @@ private func record(model: String, input: Int = 0, output: Int = 0,
     ("claude-haiku-4-5-20251001", 0.5),
 ])
 func defaultMultiplierFollowsCurrentPrices(model: String, expected: Double) {
-    #expect(ConsumptionModel.multiplier(for: model, weights: .default) == expected)
+    #expect(ConsumptionModel.rate(for: model, weights: .default).multiplier == expected)
 }
 
 // "opus" is a substring of "claude-opus-5-5" and the first match wins, so the
@@ -86,16 +86,17 @@ func defaultMultiplierFollowsCurrentPrices(model: String, expected: Double) {
 }
 
 @Test func resolvedMultipliersAgreeWithSubstringMatching() {
-    let models = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "mystery-model"]
-    let resolved = ConsumptionModel.ResolvedMultipliers(models: models, weights: .default)
+    let models = ["claude-opus-5", "claude-opus-5-6", "claude-sonnet-5", "claude-haiku-4-5-20251001", "mystery-model"]
+    let resolved = ConsumptionModel.ResolvedRates(models: models, weights: .default)
     for model in models {
-        #expect(resolved[model] == ConsumptionModel.multiplier(for: model, weights: .default))
+        #expect(resolved[model] == ConsumptionModel.rate(for: model, weights: .default))
     }
 }
 
 @Test func resolvedMultipliersFallBackForUnseenModel() {
-    let resolved = ConsumptionModel.ResolvedMultipliers(models: ["claude-opus-5"], weights: .default)
-    #expect(resolved["never-seen"] == Weights.default.defaultMultiplier)
+    let resolved = ConsumptionModel.ResolvedRates(models: ["claude-opus-5"], weights: .default)
+    #expect(resolved["never-seen"].multiplier == Weights.default.defaultMultiplier
+            && resolved["never-seen"].cacheRead == Weights.default.cacheRead)
 }
 
 @Test func weightsRawCountsMatchesRecordPath() {
