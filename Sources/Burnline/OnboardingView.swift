@@ -192,7 +192,7 @@ struct OnboardingView: View {
     /// rather an app didn't edit their config file is being reasonable.
     private var manualSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            DisclosureGroup(isExpanded: $showingManual) {
+            DisclosureGroup(isExpanded: $showingManual.unanimated) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Add to ~/.claude/settings.json:")
                         .font(.system(size: 11)).foregroundStyle(Theme.textMuted)

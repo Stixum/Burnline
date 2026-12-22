@@ -12,6 +12,7 @@ struct SettingsView: View {
     /// reads the stored flag, which `syncLoginItem` has reconciled to this.
     @State private var loginItem: LoginItemRegistration?
     @State private var confirmingPoller = false
+    @State private var showingAdvanced = false
     /// Seeded from Sparkle in `onAppear`, because `Updater.shared` starts the
     /// updater on first access and a property initialiser would do that while
     /// the view struct is being built.
@@ -74,6 +75,9 @@ struct SettingsView: View {
         // History window so the app's two full windows are the same size.
         .frame(width: 776, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // And on a screen too short for that, it scrolls. With Advanced open this
+        // is up to 907pt, and a 1440 × 900 laptop has about 800 above the Dock.
+        .fitsItsScreen(flashingOn: showingAdvanced)
         .onAppear {
             store.refreshClaudeExecutable()
             store.refreshWiringState()
@@ -415,7 +419,8 @@ struct SettingsView: View {
 
     @ViewBuilder private var advancedSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            DisclosureGroup("Advanced") {
+            // `unanimated`, or the window keeps its closed height and cuts this off.
+            DisclosureGroup("Advanced", isExpanded: $showingAdvanced.unanimated) {
                 // Two columns again, for the same reason as the panel above and
                 // for one more: `weightRow` is label · Spacer · field, so across
                 // the full 740pt the fields drift most of the window away from
