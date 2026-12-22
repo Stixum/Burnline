@@ -54,7 +54,8 @@ private struct HugsContent: Layout {
 }
 
 /// Reports the visible height of the window's screen, now and when the window
-/// or the screens change, and keeps a window that grew on that screen.
+/// or the screens change, keeps a window that grew on that screen, and scrolls
+/// to whatever takes the keyboard focus.
 private struct ScreenReader: NSViewRepresentable {
     let onChange: @MainActor (CGFloat) -> Void
 
@@ -64,6 +65,7 @@ private struct ScreenReader: NSViewRepresentable {
     final class ReaderView: NSView {
         private let onChange: @MainActor (CGFloat) -> Void
         private var lastHeight: CGFloat = 0
+        private var focus: NSKeyValueObservation?
 
         init(onChange: @escaping @MainActor (CGFloat) -> Void) {
             self.onChange = onChange
@@ -79,6 +81,7 @@ private struct ScreenReader: NSViewRepresentable {
             super.viewDidMoveToWindow()
             let center = NotificationCenter.default
             center.removeObserver(self)
+            focus = nil
             guard let window else { return }
             lastHeight = window.frame.height
             center.addObserver(self, selector: #selector(screenChanged),
@@ -87,7 +90,25 @@ private struct ScreenReader: NSViewRepresentable {
                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
             center.addObserver(self, selector: #selector(windowResized),
                                name: NSWindow.didResizeNotification, object: window)
+            focus = window.observe(\.firstResponder) { [weak self] _, _ in
+                // Next turn: a text field's editor is not in place yet.
+                DispatchQueue.main.async { self?.showFocus() }
+            }
             screenChanged()
+        }
+
+        /// SwiftUI's `ScrollView` does not follow the keyboard on macOS: Tab went
+        /// to a field below the fold, and typing changed it unseen.
+        private func showFocus() {
+            var responder = window?.firstResponder
+            // A focused text field hands over to the window's shared editor.
+            if let editor = responder as? NSTextView, editor.isFieldEditor {
+                responder = editor.delegate as? NSView
+            }
+            // Controls only: the scroll view's own content can have the focus
+            // too, and showing all of that would jump to the top.
+            guard let control = responder as? NSControl, control.window === window else { return }
+            control.scrollToVisible(control.bounds.insetBy(dx: 0, dy: -18))
         }
 
         @objc private func screenChanged() {
