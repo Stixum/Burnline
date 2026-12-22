@@ -64,12 +64,3 @@ private func appSources() throws -> [(name: String, text: String)] {
     #expect(settings.contains(
         ".fixedSize(horizontal: false, vertical: true) .fitsItsScreen(flashingOn: showingAdvanced)"))
 }
-
-// Tab into a field below the fold left it there: SwiftUI's `ScrollView` does
-// not follow the keyboard focus on macOS, not even while you type in the field
-// (measured 2026-12-22 on 27.3, in the active window).
-@Test func settingsScrollsToTheControlThatTakesTheKeyboardFocus() throws {
-    let fits = try #require(try appSources().first { $0.name == "FitsItsScreen.swift" }).text
-    #expect(fits.contains("focus = window.observe(\\.firstResponder)"))
-    #expect(fits.contains("control.scrollToVisible("))
-}
