@@ -253,7 +253,9 @@ var highWaterNote = "no mark yet"
 if let onDisk {
     let raw = onDisk.sevenDay.usedPercent
     highWaterNote = resolution.rejected.map {
-        "on disk \(raw)% -> REJECTED as stale, using \($0.usingPercent)%"
+        $0.isDatedAhead
+            ? "on disk \($0.reportedPercent)% -> REJECTED, dated ahead of the clock, using \($0.usingPercent)%"
+            : "on disk \(raw)% -> REJECTED as stale, using \($0.usingPercent)%"
     } ?? (capture.map(\.sevenDay.usedPercent).flatMap { $0 == raw ? nil : $0 }
         .map { "on disk \(raw)%, using \($0)% (prints the same, so no row)" }
         ?? "on disk \(raw)% accepted")

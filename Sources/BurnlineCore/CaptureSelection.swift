@@ -180,7 +180,8 @@ public enum CaptureSelection {
         public let trusted: RateLimitCapture?
         /// The mark to persist.
         public let highWater: RateLimitHighWater
-        /// Set only when `onDisk` and `trusted` disagree.
+        /// Set only when `onDisk` and `trusted` disagree, or when a reading
+        /// that may be newer was passed over for its date.
         public let rejected: RateLimitHighWater.RejectedReading?
         /// Every candidate that was considered, in the order supplied and
         /// index-parallel to it — including the ones that were refused.
@@ -300,9 +301,28 @@ public enum CaptureSelection {
                       isAheadOfTheClock: refused[index])
         }
 
-        func reported(_ trusted: RateLimitCapture?) -> RateLimitHighWater.RejectedReading? {
+        func reported(_ trusted: RateLimitCapture?,
+                      mark: RateLimitHighWater) -> RateLimitHighWater.RejectedReading? {
             guard let trusted, let onDisk else { return nil }
             return RateLimitHighWater.rejection(onDisk: onDisk, resolved: trusted)
+                ?? hiddenNews(trusted, mark: mark)
+        }
+
+        // `onDisk` passes over a refused candidate, so one that may be newer
+        // than the figure shown has to be named here or nothing says so. Asked
+        // of the mark this resolution leaves: once a re-grant is accepted, a
+        // higher figure from before it is no longer news.
+        func hiddenNews(_ trusted: RateLimitCapture,
+                        mark: RateLimitHighWater) -> RateLimitHighWater.RejectedReading? {
+            // With no true date on disk the figure shown may be dated ahead as
+            // well, and the next rebuild takes the higher one.
+            guard let shown = mark.sevenDay, selectedIndex.map({ refused[$0] }) != true else { return nil }
+            return candidates.indices
+                .filter { refused[$0] && eligible(candidates[$0], mark: mark)
+                    && ClockSkew.isNews(candidates[$0].sevenDay, to: shown) }
+                .compactMap { RateLimitHighWater.rejection(onDisk: candidates[$0], resolved: trusted,
+                                                           isDatedAhead: true) }
+                .max { $0.reportedPercent < $1.reportedPercent }
         }
 
         // 🔴 The stand-in is NOT reconciled, and this is not an optimisation.
@@ -325,14 +345,14 @@ public enum CaptureSelection {
         guard let selectedIndex else {
             let standIn = standIn(for: highWater)
             return Resolution(onDisk: onDisk, trusted: standIn,
-                              highWater: highWater, rejected: reported(standIn),
+                              highWater: highWater, rejected: reported(standIn, mark: highWater),
                               candidates: considered)
         }
         var (resolved, mark) = RateLimitHighWater.reconcile(candidates[selectedIndex],
                                                             against: highWater)
         mark.refusedDates = highWater.refusedDates
         return Resolution(onDisk: onDisk, trusted: resolved, highWater: mark,
-                          rejected: reported(resolved), candidates: considered)
+                          rejected: reported(resolved, mark: mark), candidates: considered)
     }
 
     /// The mark, reconstituted as a capture, for when nothing survives.

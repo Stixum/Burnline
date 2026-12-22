@@ -55,12 +55,17 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
         /// and it falls through to the direction branches rather than being
         /// mislabelled here.
         public let isFromAnEarlierWindow: Bool
+        /// Set when the reading was passed over because its own date was ahead
+        /// of this Mac's clock. Without it a higher one would be explained as
+        /// from before a re-grant that never happened.
+        public let isDatedAhead: Bool
 
         public init(reportedPercent: Double, usingPercent: Double,
-                    isFromAnEarlierWindow: Bool = false) {
+                    isFromAnEarlierWindow: Bool = false, isDatedAhead: Bool = false) {
             self.reportedPercent = reportedPercent
             self.usingPercent = usingPercent
             self.isFromAnEarlierWindow = isFromAnEarlierWindow
+            self.isDatedAhead = isDatedAhead
         }
 
         /// Assembled here, like `FiveHourStatus.rowValue`, so no view body does
@@ -131,6 +136,13 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
         public var explanation: String {
             let said = DisplayValue.whole(reportedPercent)
             let kept = DisplayValue.whole(usingPercent)
+            if isDatedAhead {
+                return """
+                       A reading of \(said)% was dated ahead of this Mac's clock, so when it \
+                       was taken is not known, and it was ignored. The \(kept)% shown was \
+                       not dated that way. The next reading settles it.
+                       """
+            }
             if isFromAnEarlierWindow {
                 return """
                        Another Claude Code session reported \(said)%, but that reading is from \
@@ -178,6 +190,11 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
     /// makes both sides the same object and the answer always `nil`.
     public static func rejection(onDisk: RateLimitCapture,
                                  resolved: RateLimitCapture) -> RejectedReading? {
+        rejection(onDisk: onDisk, resolved: resolved, isDatedAhead: false)
+    }
+
+    static func rejection(onDisk: RateLimitCapture, resolved: RateLimitCapture,
+                          isDatedAhead: Bool) -> RejectedReading? {
         let reported = onDisk.sevenDay.usedPercent
         let using = resolved.sevenDay.usedPercent
         // The printed figures, not the exact ones: both carry a decimal, and
@@ -202,7 +219,7 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
         let earlier = !isSameWindow(onDisk.sevenDay.resetsAt, resolved.sevenDay.resetsAt)
             && onDisk.sevenDay.resetsAt < resolved.sevenDay.resetsAt
         return RejectedReading(reportedPercent: reported, usingPercent: using,
-                               isFromAnEarlierWindow: earlier)
+                               isFromAnEarlierWindow: earlier, isDatedAhead: isDatedAhead)
     }
 
     /// A re-grant: the allowance re-issued inside an unchanged window.
