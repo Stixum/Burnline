@@ -159,6 +159,9 @@ public enum CaptureSelection {
         /// true, and none is when the mark stood in. `isFreshestOnDisk &&
         /// !isSelected` is the whole re-grant story in two flags.
         public let isSelected: Bool
+        /// Its date is one the clock has not reached, so it proves nothing and
+        /// ranks below every candidate with a real date. See `ClockSkew`.
+        public let isAheadOfTheClock: Bool
     }
 
     /// Everything one rebuild needs out of the captures on disk.
@@ -255,23 +258,46 @@ public enum CaptureSelection {
     /// Pure, and it persists nothing: the caller writes `highWater` (and
     /// `BurnlineProbe` deliberately does not, so a diagnostic run never mints a
     /// mark).
+    ///
+    /// 🔴 Dates the clock has not reached come off first (`ClockSkew.settle`),
+    /// for the candidates and the mark alike. The only public form takes `now`,
+    /// so neither the app nor the probe can leave that out.
     public static func resolve(_ candidates: [RateLimitCapture],
-                               against highWater: RateLimitHighWater) -> Resolution {
+                               against highWater: RateLimitHighWater,
+                               now: TimeInterval) -> Resolution {
+        let settled = ClockSkew.settle(candidates, against: highWater, now: now)
+        return resolve(settled.candidates, refused: settled.refused, against: settled.mark)
+    }
+
+    static func resolve(_ candidates: [RateLimitCapture],
+                        against highWater: RateLimitHighWater) -> Resolution {
+        resolve(candidates, refused: candidates.map { _ in false }, against: highWater)
+    }
+
+    private static func resolve(_ candidates: [RateLimitCapture], refused: [Bool],
+                                against highWater: RateLimitHighWater) -> Resolution {
+        // A candidate with a real date outranks every one without: a file left
+        // by a session that ended under the wrong clock would otherwise be
+        // offered on every rebuild, and the true reading never reconciled.
+        func freshest(among admitted: [Int]) -> Int? {
+            CaptureDirectory.freshestIndex(of: candidates, among: admitted.filter { !refused[$0] })
+                ?? CaptureDirectory.freshestIndex(of: candidates, among: admitted)
+        }
         // Unfiltered, deliberately: this is the file's own claim, and it is
         // needed whether or not the file's claim survives selection.
-        let onDiskIndex = CaptureDirectory.freshestIndex(of: candidates,
-                                                         among: Array(candidates.indices))
+        let onDiskIndex = freshest(among: Array(candidates.indices))
         let onDisk = onDiskIndex.map { candidates[$0] }
         // Eligibility is asked once, per position, and both the pick and the
         // per-candidate report are read off that one answer — so the row a
         // reader sees can never describe a filter the winner didn't go through.
         let admitted = admissible(candidates, mark: highWater)
-        let selectedIndex = CaptureDirectory.freshestIndex(of: candidates, among: admitted)
+        let selectedIndex = freshest(among: admitted)
         let considered = candidates.indices.map { index in
             Candidate(capture: candidates[index],
                       isEligible: admitted.contains(index),
                       isFreshestOnDisk: index == onDiskIndex,
-                      isSelected: index == selectedIndex)
+                      isSelected: index == selectedIndex,
+                      isAheadOfTheClock: refused[index])
         }
 
         func reported(_ trusted: RateLimitCapture?) -> RateLimitHighWater.RejectedReading? {
@@ -302,8 +328,9 @@ public enum CaptureSelection {
                               highWater: highWater, rejected: reported(standIn),
                               candidates: considered)
         }
-        let (resolved, mark) = RateLimitHighWater.reconcile(candidates[selectedIndex],
+        var (resolved, mark) = RateLimitHighWater.reconcile(candidates[selectedIndex],
                                                             against: highWater)
+        mark.refusedDates = highWater.refusedDates
         return Resolution(onDisk: onDisk, trusted: resolved, highWater: mark,
                           rejected: reported(resolved), candidates: considered)
     }

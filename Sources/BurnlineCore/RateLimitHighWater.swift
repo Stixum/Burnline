@@ -279,6 +279,9 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
     public var version: Int
     public var sevenDay: Mark?
     public var fiveHour: Mark?
+    /// Dates seen while they were still ahead of the clock, never believed
+    /// afterwards. See `ClockSkew.settle`. Optional, so an older file loads.
+    public var refusedDates: [TimeInterval]?
 
     public init(version: Int = RateLimitHighWater.currentVersion,
                 sevenDay: Mark? = nil, fiveHour: Mark? = nil) {

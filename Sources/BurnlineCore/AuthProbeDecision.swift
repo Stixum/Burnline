@@ -43,7 +43,7 @@ public enum AuthProbeDecision {
         // ⚠️ The floor depends on the state, and picking the wrong one is how
         // recovery stalls. See `blockedInterval`.
         let floor = isBlocked ? blockedInterval : minimumInterval
-        guard now.timeIntervalSince(lastProbeAt) >= floor else { return false }
+        guard ClockSkew.hasPassed(floor, since: lastProbeAt, now: now) else { return false }
 
         // 🔴 A standing block keeps probing, and this is the recovery path.
         // Every kind gates polling, so a poll can never be the proof; and a user
