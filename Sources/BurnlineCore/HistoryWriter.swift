@@ -332,8 +332,13 @@ public actor HistoryWriter {
     /// loses usage for good, and an uncovered bucket can hold a complete row:
     /// a withdrawal leaves its rows in place, and a transcript deleted since
     /// cannot be read again. Two reads of the same append-only transcripts are
-    /// each at most the truth, so the larger is always the better one. A true
-    /// over-count (a superseded parser's) is `heal`'s to replace, not this.
+    /// each at most the truth, so the larger is always the better one.
+    ///
+    /// ⚠️ Not when a superseded parser over-counted the archived row: the
+    /// result can then be a row neither read produced (its larger output beside
+    /// the new, larger input). It is claimed as it stands, and `heal` replaces it
+    /// while the archive is still marked with the older parser. That is why the
+    /// launch heal takes its range after the gap fill (`UsageStore`).
     private func neverSmaller(_ rows: [HistoryRow]) -> [HistoryRow] {
         guard let first = rows.map(\.bucket).min(), let last = rows.map(\.bucket).max() else { return [] }
         let range = Date(timeIntervalSince1970: Double(first))...Date(timeIntervalSince1970: Double(last))
@@ -396,13 +401,17 @@ public actor HistoryWriter {
     }
 
     /// 🔴 A clock that is BEHIND makes the whole true archive look like the
-    /// future, so a clock is checked before anything is taken back. A reset
-    /// Anthropic reported is server time, and it is never more than a week
-    /// ahead: a clock earlier than a week before it is the wrong one.
+    /// future, so a clock is checked before anything is taken back
+    /// (`ClockSkew.isBehind`).
     ///
-    /// ⚠️ One a few days behind can still fall inside that week and is
-    /// believed. It costs nothing lasting: the newest claims are taken back
-    /// and made again once it is right, from the same transcripts.
+    /// ⚠️ One a few days behind is believed. It costs nothing lasting: the
+    /// newest claims are taken back and made again once it is right, from the
+    /// same transcripts.
+    ///
+    /// 🔴 So `tracking.json` is left alone. A clock that was ahead and one that
+    /// fell behind for a while look the same from here, and nothing can rebuild
+    /// a percent reading: taking out the ones dated ahead lost a finished
+    /// week's final figure in the second case.
     ///
     /// With no reset ever seen there is nothing to check against, so only a
     /// claim the launch fill can still re-read is believed to be wrong.
@@ -410,7 +419,7 @@ public actor HistoryWriter {
         guard let anchor else {
             return Double(claimedThrough) - now.timeIntervalSince1970 <= Self.fillHorizon
         }
-        return now >= anchor.addingTimeInterval(-SnapshotBuilder.weekSeconds)
+        return !ClockSkew.isBehind(now.timeIntervalSince1970, reset: anchor.timeIntervalSince1970)
     }
 
     /// 🔴 A span may never extend past the last CLOSED bucket.

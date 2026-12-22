@@ -112,8 +112,8 @@ public enum PollDecision {
                                   now: Date) -> Bool {
         guard enabled else { return false }
         if let lastPollAt,
-           now.timeIntervalSince(lastPollAt) < retryFloor(afterFailures: consecutiveFailures,
-                                                         interval: interval) {
+           !ClockSkew.hasPassed(retryFloor(afterFailures: consecutiveFailures, interval: interval),
+                                since: lastPollAt, now: now) {
             return false
         }
         guard let anchorAge else { return true }

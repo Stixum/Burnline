@@ -146,6 +146,30 @@ private func allRows(_ store: HistoryStore) throws -> [HistoryRow] {
     #expect(windows == [straddling, expected])
 }
 
+// MARK: - A gap filled over an older parser's row
+
+/// The gap fill can claim a bucket whose archived row an older parser
+/// over-counted, and keeps the larger of each count. The launch heal takes its
+/// range after the fill, so that bucket is in it.
+@Test func aHealAskedForAfterTheGapFillCoversWhatTheFillClaimed() async throws {
+    let gap = healBucket(daysAgo(5))
+    let store = try oldArchive(healDirectory(), from: daysAgo(12), through: daysAgo(8),
+                               rows: [HistoryRow(bucket: gap, project: "bus-times", model: "claude-opus-5",
+                                                 counts: TokenCounts(input: 10, output: 900))])
+    let writer = HistoryWriter(store: store, schedule: healSchedule)
+    let truth = HistoryRow(bucket: gap, project: "bus-times", model: "claude-opus-5",
+                           counts: TokenCounts(input: 40, output: 300))
+
+    let before = try #require(await writer.rangeToHeal(since: daysAgo(20)))
+    #expect(!before.contains(gap))
+    await writer.commit(payload: .init(rows: [truth], span: gap...gap), filledBy: "fill", observation: nil)
+    let after = try #require(await writer.rangeToHeal(since: daysAgo(20)))
+    #expect(after.contains(gap))
+    _ = await writer.heal(rows: [truth], range: after)
+
+    #expect(try allRows(store) == [truth])
+}
+
 // MARK: - Once, and only when needed
 
 @Test func aHealedArchiveIsNotHealedAgainAfterARelaunch() async throws {
