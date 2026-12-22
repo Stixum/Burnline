@@ -24,7 +24,13 @@ public enum NotificationDecision {
         public let signal: Signal
         public let title: String
         public let body: String
-        public var identifier: String { "burnline.\(signal.rawValue)" }
+        /// The model a `.modelWeekly` alert is about.
+        public var model: String?
+        /// 🔴 Names the model: macOS replaces a notification that shares its
+        /// identifier, so two models raised together showed only the last.
+        public var identifier: String {
+            (["burnline", signal.rawValue] + (model.map { [$0] } ?? [])).joined(separator: ".")
+        }
     }
 
     public static func evaluate(snapshot: Snapshot,
@@ -111,25 +117,26 @@ public enum NotificationDecision {
         //
         // Only for the window on screen: a cached block from a week that has
         // ended, or an entry with no reset at all, cannot be placed in it.
-        // Keyed on the weekly epoch, so a re-grant re-arms it. The most urgent
-        // limit IN this window, which is not always the one the row shows:
-        // that one can reset on another day.
-        let inThisWindow = snapshot.scopedLimits.first {
-            $0.resetsAt.map {
-                abs($0.timeIntervalSince(snapshot.window.end)) <= WindowLedger.sameResetTolerance
-            } ?? false
-        }
-        if let scoped = inThisWindow,
-           let level = ModelLimitAlert.level(scoped.rowStyle),
-           !ModelLimitAlert.suppresses(marks.modelWeekly, resetsAt: weeklyReset,
-                                       level: level, epochStartedAt: weeklyEpoch) {
+        // Keyed on the weekly epoch, so a re-grant re-arms it, and on the
+        // model: each stops on its own, so each gets its own alert.
+        for scoped in snapshot.scopedLimits {
+            guard let resetsAt = scoped.resetsAt,
+                  abs(resetsAt.timeIntervalSince(snapshot.window.end)) <= WindowLedger.sameResetTolerance,
+                  let level = ModelLimitAlert.level(scoped.rowStyle),
+                  // `updated`, so a model listed twice still notifies once.
+                  !ModelLimitAlert.suppresses(updated.modelLimits?[scoped.modelName],
+                                              resetsAt: weeklyReset, level: level,
+                                              epochStartedAt: weeklyEpoch)
+            else { continue }
             emissions.append(Emission(
                 signal: .modelWeekly,
                 title: "\(scoped.rowLabel) limit at \(DisplayValue.whole(scoped.percent))%",
                 body: "Anthropic grades it \(scoped.gradeWord ?? "raised"). "
-                    + "Resets \(resetDescription(snapshot.window.end, timeZone: timeZone))."))
-            updated.modelWeekly = NotificationMarks.Mark(
-                resetsAt: weeklyReset, threshold: level, epochStartedAt: weeklyEpoch)
+                    + "Resets \(resetDescription(snapshot.window.end, timeZone: timeZone)).",
+                model: scoped.modelName))
+            updated.modelLimits = (updated.modelLimits ?? [:]).merging(
+                [scoped.modelName: NotificationMarks.Mark(
+                    resetsAt: weeklyReset, threshold: level, epochStartedAt: weeklyEpoch)]) { $1 }
         }
 
         return (emissions, updated)

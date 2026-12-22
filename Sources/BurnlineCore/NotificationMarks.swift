@@ -53,23 +53,26 @@ public struct NotificationMarks: Equatable, Sendable, Codable {
     /// times inside one weekly window, and neither says anything about the
     /// other.
     public var fiveHour: Mark?
-    /// The per-model weekly alert. `threshold` holds the grade it fired at
-    /// (1 warning, 2 critical), not a percentage; see
-    /// `NotificationDecision.ModelLimitAlert`.
+    /// The per-model weekly alerts, by the model's reported name. `threshold`
+    /// holds the grade it fired at (1 warning, 2 critical), not a percentage;
+    /// see `NotificationDecision.ModelLimitAlert`.
     ///
     /// Optional and added without a version bump on purpose: a file from
-    /// before it has no such key and decodes as nil (nothing fired), which is
-    /// the truth, and no existing mark changes meaning.
-    public var modelWeekly: Mark?
+    /// before it has no such key and decodes as nil (nothing fired). 1.11 kept
+    /// one unnamed mark under `modelWeekly`. That key is no longer read, so an
+    /// alert it recorded can repeat once after the update, the worst case a
+    /// discard accepts. It must not be reused with another type: the whole
+    /// file would stop decoding, and every signal would repeat.
+    public var modelLimits: [String: Mark]?
 
     public init(version: Int = NotificationMarks.currentVersion,
                 behindPace: Mark? = nil, weekly: Mark? = nil, fiveHour: Mark? = nil,
-                modelWeekly: Mark? = nil) {
+                modelLimits: [String: Mark]? = nil) {
         self.version = version
         self.behindPace = behindPace
         self.weekly = weekly
         self.fiveHour = fiveHour
-        self.modelWeekly = modelWeekly
+        self.modelLimits = modelLimits
     }
 
     public var isCompatible: Bool { version == Self.currentVersion }

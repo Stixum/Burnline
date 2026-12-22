@@ -20,7 +20,7 @@ private func appFile(_ name: String) throws -> String {
 
 @Test func theRefreshBandsOnTheModelLimitToo() throws {
     let store = try appFile("UsageStore.swift")
-    #expect(store.contains("scopedWeeklyPercent: snapshot.scopedWeekly?.percent,"))
+    #expect(store.contains("scopedWeeklyPercent: snapshot.highestScopedPercent,"))
 }
 
 @Test func thePopoverDrawsTheModelLimitByItsGrade() throws {

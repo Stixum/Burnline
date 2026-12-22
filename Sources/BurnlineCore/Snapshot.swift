@@ -157,9 +157,13 @@ public struct Snapshot: Equatable, Sendable {
     /// source is available — it omits this figure.
     public var scopedWeekly: UsageUtilization.ScopedLimit? { scopedLimits.first }
     /// Every per-model limit still running, the one closest to stopping work
-    /// first. The row shows that one; the notification needs one that resets
-    /// with the window on screen, which may be another.
+    /// first. The row shows that one; the notifications go to every one that
+    /// resets with the window on screen.
     public let scopedLimits: [UsageUtilization.ScopedLimit]
+    /// The fullest per-model limit, whatever its grade, for the refresh rate.
+    /// Not the row's: that is ordered by grade, so a limit at 97% that
+    /// Anthropic still grades normal sits behind a warning at 90%.
+    public var highestScopedPercent: Double? { scopedLimits.map(\.percent).max() }
     /// The allowance epoch currently open, when one is — the weekly allowance
     /// re-issued *inside* this window rather than at its reset.
     ///
