@@ -10,6 +10,8 @@ import Foundation
 // ends with no way to scroll to it. `DisclosureGroup` animates its own toggle,
 // so opening Advanced in Settings hid "Cache read" and "Output", and opening
 // "Set up manually" in Setup hid the snippet (measured 2026-12-22 on 27.3).
+// It worked on macOS 26: 1.6 measured 853 with Advanced open in October, and
+// the same 1.6 source stays at its closed height on 27.3.
 
 private func appSources() throws -> [(name: String, text: String)] {
     let root = URL(fileURLWithPath: #filePath)
@@ -52,4 +54,11 @@ private func appSources() throws -> [(name: String, text: String)] {
     #expect(body.contains("transaction.disablesAnimations = true"))
     // The write itself, not `self.transaction(_:)`, which left the window cut off.
     #expect(body.contains("withTransaction(transaction) { wrappedValue = value }"))
+}
+
+@Test func settingsScrollsWhenTheScreenIsTooShortForIt() throws {
+    let settings = try #require(try appSources().first { $0.name == "SettingsView.swift" }).text
+    // After `.fixedSize`, so the content keeps its own height inside the scroll.
+    #expect(settings.contains(
+        ".fixedSize(horizontal: false, vertical: true) .fitsItsScreen(flashingOn: showingAdvanced)"))
 }

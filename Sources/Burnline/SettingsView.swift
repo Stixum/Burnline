@@ -75,6 +75,9 @@ struct SettingsView: View {
         // History window so the app's two full windows are the same size.
         .frame(width: 776, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // And on a screen too short for that, it scrolls. With Advanced open this
+        // is up to 907pt, and a 1440 × 900 laptop has about 800 above the Dock.
+        .fitsItsScreen(flashingOn: showingAdvanced)
         .onAppear {
             store.refreshClaudeExecutable()
             store.refreshWiringState()
