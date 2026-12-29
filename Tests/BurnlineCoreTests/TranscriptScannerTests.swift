@@ -92,6 +92,39 @@ private let scanTime = Date()
     #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 500) < 1e-9)
 }
 
+/// What a scan could not read is still there to be read later: the place must
+/// not move past it. Both a known file that grew and one never read before.
+@Test func aFileThatCannotBeReadKeepsItsPlaceAndIsCountedLater() throws {
+    let dir = TempDir()
+    let known = dir.write(line(output: 100), to: "proj/known.jsonl")
+    let scanner = TranscriptScanner(rootURL: dir.url)
+    var cache = try scanner.scan(cache: ScanCache(), now: scanTime)
+    func place(_ name: String) -> Int? {
+        cache.files.first { $0.key.hasSuffix("/\(name)") }?.value.offset
+    }
+    let before = try #require(place("known.jsonl"))
+    #expect(before == line(output: 100).utf8.count)
+
+    dir.append(line(output: 20), to: "proj/known.jsonl")
+    let new = dir.write(line(output: 3), to: "proj/new.jsonl")
+    for url in [known, new] {
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path)
+    }
+    #expect(throws: (any Error).self) { try Data(contentsOf: known) }
+    cache = try scanner.scan(cache: cache, now: scanTime)
+    #expect(place("known.jsonl") == before)
+    #expect(place("new.jsonl") == 0)
+    #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 500) < 1e-9)
+
+    for (url, name) in [(known, "known"), (new, "new")] {
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        dir.append(line(output: 1), to: "proj/\(name).jsonl")
+    }
+    cache = try scanner.scan(cache: cache, now: scanTime)
+    // 100 + 20 + 1, and 3 + 1: every line once. x 5.0 output x 1.0 sonnet
+    #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 625) < 1e-9)
+}
+
 @Test func aTrailingPartialLineIsRereadIntact() throws {
     let dir = TempDir()
     let complete = line(output: 100)

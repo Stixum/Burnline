@@ -186,6 +186,88 @@ private func five(readAgo: TimeInterval?) -> FiveHourStatus {
     #expect(MenuBarFormatter.text(for: s, display: .fiveHour) == "~42%")
 }
 
+/// The app's own composition: resolve against the mark, then build. `weekly`
+/// and `fiveHour` are what the mark holds; every date is hours before now.
+private func resolved(weekly: (percent: Double, seen: Double, proven: Double?),
+                      fiveHour: (percent: Double, seen: Double, proven: Double?, resetsIn: Double),
+                      incoming: (weekly: Double, fiveHour: Double, resetsIn: Double, seen: Double, proven: Double?))
+    -> (snapshot: Snapshot, resolution: CaptureSelection.Resolution) {
+    let now = Date()
+    func ago(_ hours: Double) -> TimeInterval { now.timeIntervalSince1970 - hours * 3_600 }
+    let weekReset = ago(-48)
+    let mark = RateLimitHighWater(
+        sevenDay: .init(resetsAt: weekReset, usedPercent: weekly.percent,
+                        capturedAt: ago(weekly.seen), provenAt: weekly.proven.map(ago)),
+        fiveHour: .init(resetsAt: ago(-fiveHour.resetsIn), usedPercent: fiveHour.percent,
+                        capturedAt: ago(fiveHour.seen), provenAt: fiveHour.proven.map(ago)))
+    var capture = RateLimitCapture(
+        version: RateLimitCapture.currentVersion, capturedAt: ago(incoming.seen),
+        sevenDay: .init(usedPercent: incoming.weekly, resetsAt: weekReset),
+        fiveHour: .init(usedPercent: incoming.fiveHour, resetsAt: ago(-incoming.resetsIn)))
+    capture.provenAt = incoming.proven.map(ago)
+    let resolution = CaptureSelection.resolve([capture], against: mark, now: now.timeIntervalSince1970)
+    let snapshot = SnapshotBuilder.build(cache: ScanCache(), settings: .default,
+                                         rateLimit: resolution.trusted, now: now, isScanning: false,
+                                         trustedProvenAt: resolution.trustedProvenAt,
+                                         fiveHourReadAt: resolution.fiveHourReadAt)
+    return (snapshot, resolution)
+}
+
+/// The weekly figure was last proven three hours ago. An undated reading then
+/// repeats it beside a new 5-hour window, which is news and counts from now.
+@Test func aNewFiveHourWindowIsFreshBesideAnOldWeeklyProof() throws {
+    let s = resolved(weekly: (40, seen: 3, proven: 3), fiveHour: (80, seen: 3, proven: 3, resetsIn: -0.5),
+                     incoming: (weekly: 40, fiveHour: 3, resetsIn: 4.5, seen: 0, proven: nil)).snapshot
+    let fiveHour = try #require(s.fiveHour)
+    #expect(fiveHour.usedPercent == 3)
+    #expect(fiveHour.staleAge == nil)
+    #expect(MenuBarFormatter.text(for: s, display: .fiveHour) == "3%")
+    // The weekly figure keeps its own age.
+    #expect(try #require(s.liveAge) > 2.9 * 3_600)
+}
+
+/// The other way: a higher weekly figure lands now, undated, beside a 5-hour
+/// figure it only repeats. That one was last proven two hours ago.
+@Test func anOldFiveHourProofShowsItsAgeBesideAFreshWeeklyFigure() throws {
+    let s = resolved(weekly: (40, seen: 2, proven: 2), fiveHour: (22, seen: 2, proven: 2, resetsIn: 2.5),
+                     incoming: (weekly: 41, fiveHour: 22, resetsIn: 2.5, seen: 0, proven: nil)).snapshot
+    let fiveHour = try #require(s.fiveHour)
+    #expect(fiveHour.usedPercent == 22)
+    #expect(fiveHour.staleAge == "2h ago")
+    #expect(MenuBarFormatter.text(for: s, display: .fiveHour) == "~22%")
+    #expect(try #require(s.liveAge) < 60)
+}
+
+/// With no proof, a 5-hour figure kept over a lower reading counts from when
+/// it was last seen, not from the reading that was refused.
+@Test func aKeptFiveHourFigureCountsFromItsOwnLastSighting() throws {
+    let s = resolved(weekly: (40, seen: 2, proven: nil), fiveHour: (22, seen: 2, proven: nil, resetsIn: 2.5),
+                     incoming: (weekly: 41, fiveHour: 5, resetsIn: 2.5, seen: 0, proven: nil)).snapshot
+    #expect(try #require(s.fiveHour).usedPercent == 22)
+    #expect(s.fiveHour?.staleAge == "2h ago")
+}
+
+/// When nothing on disk is eligible the mark stands in, with both its dates.
+@Test func aStandInKeepsEachFiguresOwnAge() throws {
+    let now = Date().timeIntervalSince1970
+    let mark = RateLimitHighWater(
+        sevenDay: .init(resetsAt: now + 172_800, usedPercent: 40, capturedAt: now - 60, provenAt: now - 60),
+        fiveHour: .init(resetsAt: now + 7_200, usedPercent: 22, capturedAt: now - 7_300))
+    let r = CaptureSelection.resolve([], against: mark, now: now)
+    #expect(r.trustedProvenAt == now - 60)
+    #expect(r.fiveHourReadAt == now - 7_300)
+}
+
+/// The app target's rebuild has no test of its own, so its call is read.
+@Test func theAppAndTheProbePassTheFiveHourDate() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    for file in ["Sources/Burnline/UsageStore.swift", "Sources/BurnlineProbe/main.swift"] {
+        let code = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
+        #expect(code.contains("fiveHourReadAt: resolution.fiveHourReadAt,"), "\(file)")
+    }
+}
+
 // MARK: - Model names
 
 @Test func aModelIdReadsAsAName() {

@@ -167,6 +167,7 @@ let snapshot = SnapshotBuilder.build(cache: cache, settings: settings,
                                      planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                      reportedWindowStart: utilization?.weeklyWindowStart,
                                      trustedProvenAt: resolution.trustedProvenAt,
+                                     fiveHourReadAt: resolution.fiveHourReadAt,
                                      surfaceBreakdown: utilization?.surfaceBreakdown)
 
 // The per-model weekly limit, read off the SNAPSHOT rather than off the

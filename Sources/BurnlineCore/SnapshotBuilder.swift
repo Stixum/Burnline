@@ -27,6 +27,7 @@ public enum SnapshotBuilder {
                              planCredit: PlanCredit? = nil,
                              reportedWindowStart: UsageUtilization.ReportedWindowStart? = nil,
                              trustedProvenAt: TimeInterval? = nil,
+                             fiveHourReadAt: TimeInterval? = nil,
                              surfaceBreakdown: UsageUtilization.SurfaceBreakdown? = nil) -> Snapshot {
 
         // A capture pins the window exactly: its resets_at IS the boundary, so
@@ -68,14 +69,6 @@ public enum SnapshotBuilder {
         // measured from. Under `.paceOnly` there is no usage figure at all.
         let epoch: Snapshot.Regrant?
 
-        // The age counts from the last PROOF of this figure when there is one
-        // (`Resolution.trustedProvenAt`), never later than the capture. Only
-        // the label's date moves: the window check and the extrapolation below
-        // keep `capturedAt`.
-        let readAt = rateLimit.map {
-            Date(timeIntervalSince1970: min($0.capturedAt, trustedProvenAt ?? $0.capturedAt))
-        }
-
         // The capture's percentage is only meaningful inside the window it was
         // taken in. Once that window resets, the number is about a period that
         // no longer exists.
@@ -93,7 +86,12 @@ public enum SnapshotBuilder {
             estimated = extrapolate(capture: capture, cache: cache, window: window,
                                     epoch: epoch, weights: settings.weights)
             capturedPercent = capture.sevenDay.usedPercent
-            source = .live(capturedAt: readAt ?? capture.capturedDate)
+            // The age counts from the last PROOF of this figure when there
+            // is one (`Resolution.trustedProvenAt`), never later than the
+            // capture. Only the label's date moves: the window check above and
+            // the extrapolation below keep `capturedAt`.
+            source = .live(capturedAt: Date(timeIntervalSince1970:
+                min(capture.capturedAt, trustedProvenAt ?? capture.capturedAt)))
         } else if let calibrated = Calibration.estimatedPercent(
             unitsInWindow: units, anchors: settings.calibrationAnchors,
             weights: settings.weights, now: now) {
@@ -109,13 +107,17 @@ public enum SnapshotBuilder {
         }
 
         // The 5-hour reading stands on its own reset instant, so it survives or
-        // dies independently of the weekly window.
+        // dies independently of the weekly window. Its age is its own too
+        // (`Resolution.fiveHourReadAt`). A capture that was never reconciled
+        // has one date for both of its readings.
+        let fiveHourReadAt = (fiveHourReadAt ?? rateLimit?.capturedAt)
+            .map(Date.init(timeIntervalSince1970:))
         let fiveHour = rateLimit?.fiveHour.flatMap { reading -> FiveHourStatus? in
             let remaining = reading.resetsDate.timeIntervalSince(now)
             guard remaining > 0 else { return nil }
             return FiveHourStatus(usedPercent: reading.usedPercent,
                                   resetsAt: reading.resetsDate,
-                                  timeRemaining: remaining, readAt: readAt)
+                                  timeRemaining: remaining, readAt: fiveHourReadAt)
         }
 
         return Snapshot(
