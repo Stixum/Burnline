@@ -329,6 +329,7 @@ Burnline probe
   units in window  \(String(format: "%.0f", snapshot.unitsInWindow))
   estimated        \(percent(snapshot.estimatedPercent))
   projected        \(percent(snapshot.projectedPercent))
+  offer note       \(snapshot.offerNote ?? "—")
   pace-only        \(snapshot.isPaceOnly)
   5-hour           \(snapshot.fiveHour?.rowValue ?? "—")
 
