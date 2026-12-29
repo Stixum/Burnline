@@ -150,7 +150,7 @@ struct PopoverView: View {
             }
             .padding(.top, 8)
             // Word + arrow + color. Never color alone.
-            Text(gap.runningLine)
+            Text(snapshot.runningLine(mode) ?? "")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(gap.side == .over ? Theme.danger : Theme.success)
         }

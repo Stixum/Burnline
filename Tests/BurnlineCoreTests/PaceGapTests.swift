@@ -47,6 +47,108 @@ private func snap(used: Double?, target: Double, fiveHour: FiveHourStatus? = nil
 
 @Test func withNoUsageFigureThereIsNoGap() {
     #expect(snap(used: nil, target: 50).paceGap(.realTime) == nil)
+    #expect(snap(used: nil, target: 50).runningLine(.realTime) == nil)
+}
+
+// MARK: - "Just over target"
+
+/// Built the way the app builds it, so the forecast is the app's own.
+private func built(used: Double, elapsed: Double, regrantAt: Double? = nil,
+                   openedAt: Double = 0) -> Snapshot {
+    let reset = 1_790_000_000.0
+    let now = Date(timeIntervalSince1970: reset - 604_800 * (1 - elapsed))
+    let capture = RateLimitCapture(version: 1, capturedAt: now.timeIntervalSince1970,
+                                   sevenDay: .init(usedPercent: used, resetsAt: reset), fiveHour: nil)
+    let regrant = regrantAt.map {
+        RateLimitHighWater.Regrant(startedAt: reset - 604_800 * (1 - $0), startPercent: openedAt)
+    }
+    return SnapshotBuilder.build(cache: ScanCache(), settings: .default, rateLimit: capture,
+                                 now: now, isScanning: false, regrant: regrant)
+}
+
+private let rightOn = "→ Right on target"
+private let justOver = "→ Just over target"
+
+/// The figures round to the same number and the row below is red.
+@Test func aHairOverTargetUnderARedForecastSaysJustOver() throws {
+    let s = built(used: 15.45, elapsed: 0.15)
+    #expect(s.projectionDescription == "over limit · 103% by reset")
+    #expect(s.projectionIsWarning)
+    #expect(s.runningLine(.realTime) == justOver)
+    // Only that line. The headline, and what the menu bar says and speaks, stay.
+    #expect(try #require(s.paceGap(.realTime)).side == .on)
+    // The same figures with no reading date: its age is told by the real clock.
+    let undated = Snapshot(window: s.window, targetPercent: s.targetPercent,
+                           estimatedPercent: s.estimatedPercent, projectedPercent: s.projectedPercent,
+                           unitsInWindow: 0, calibrationAge: nil, source: .paceOnly, isScanning: false)
+    #expect(undated.runningLine(.realTime) == justOver)
+    #expect(MenuBarFormatter.text(for: undated, display: .delta) == "0")
+    #expect(MenuBarFormatter.accessibilityLabel(for: undated).hasSuffix("on pace"))
+}
+
+/// The same rounded gap, over by a hair, with no red row below it.
+@Test func aHairOverTargetWithNoRedRowIsStillRightOnTarget() {
+    // Re-granted at 40% on day one, so the rate since then lands well inside.
+    let inside = built(used: 60.3, elapsed: 0.6, regrantAt: 0.1, openedAt: 40)
+    #expect(inside.targetPercent < 60.1)
+    #expect(inside.projectionDescription == "77% by reset")
+    #expect(inside.runningLine(.realTime) == rightOn)
+    // Over the limit on less than a day of rate is "early", not red.
+    let early = built(used: 10.4, elapsed: 0.1)
+    #expect(early.projectionDescription == "early · 104% by reset")
+    #expect(early.runningLine(.realTime) == rightOn)
+}
+
+/// The forecast carries the rate so far to the reset, so it can be red while
+/// usage is under tonight's target, or under the target after a re-grant.
+/// "Just over" would be false.
+@Test func underTargetNeverSaysOverEvenWithARedRow() throws {
+    let endOfDay = built(used: 71.38, elapsed: 0.595)
+    #expect(abs(endOfDay.activeTarget(.endOfDay) - 71.43) < 0.01)
+    #expect(endOfDay.projectionDescription == "over limit · 120% by reset")
+    #expect(endOfDay.runningLine(.endOfDay) == rightOn)
+
+    let regranted = built(used: 58.95, elapsed: 0.59, regrantAt: 0.3)
+    #expect(regranted.projectionIsWarning)
+    #expect(regranted.runningLine(.realTime) == rightOn)
+}
+
+@Test func exactlyOnTargetUnderARedRowIsStillRightOnTarget() {
+    let target = built(used: 1, elapsed: 0.59, regrantAt: 0.3).targetPercent
+    let s = built(used: target, elapsed: 0.59, regrantAt: 0.3)
+    #expect(s.estimatedPercent == s.targetPercent)
+    #expect(s.projectionIsWarning)
+    #expect(s.runningLine(.realTime) == rightOn)
+}
+
+/// Across the week, both targets, with and without a re-grant: the words
+/// change only when all three things are true.
+@Test func justOverIsSaidOnlyWhenItIsTrueAndTheRowIsRed() {
+    var said = 0
+    for step in 2..<99 {
+        let elapsed = Double(step) / 100
+        for regrantAt in [nil, 0.1, 0.4] as [Double?] where (regrantAt ?? 0) < elapsed {
+            for mode in TargetMode.allCases {
+                let target = built(used: 1, elapsed: elapsed, regrantAt: regrantAt).activeTarget(mode)
+                for offset in [-3, -0.6, -0.2, 0.2, 0.6, 3] {
+                    let s = built(used: target + offset, elapsed: elapsed, regrantAt: regrantAt)
+                    guard let gap = s.paceGap(mode), let used = s.estimatedPercent else { continue }
+                    let expected = gap.points == 0 && used > s.activeTarget(mode) && s.projectionIsWarning
+                    said += expected ? 1 : 0
+                    #expect(s.runningLine(mode) == (expected ? justOver : gap.runningLine))
+                }
+            }
+        }
+    }
+    #expect(said > 100)
+}
+
+@Test func thePopoverShowsTheSnapshotsLine() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let popover = try String(contentsOf: root.appendingPathComponent("Sources/Burnline/PopoverView.swift"),
+                             encoding: .utf8)
+    #expect(popover.contains("Text(snapshot.runningLine(mode)"))
 }
 
 /// `+` is over pace. The sign, the popover, the spoken label, and the alert
