@@ -206,6 +206,7 @@ struct PopoverView: View {
             // The alarm waits for a day of rate: `Snapshot.projectionIsWarning`.
             row(snapshot.projectionLabel, snapshot.projectionDescription,
                 tint: snapshot.projectionIsWarning ? Theme.danger : Theme.textSecondary)
+            if let note = snapshot.offerNote { OfferNote(text: note) }
             // Only when a live capture carries one — it's absent on plans that
             // don't report a 5-hour limit, and dies with its own window.
             if let fiveHour = snapshot.fiveHour {
