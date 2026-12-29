@@ -468,13 +468,13 @@ private func regrantedWeek(start: Date, duration: TimeInterval = sevenDays,
     ]
 
     let rows = HistoryQuery.breakdown(cells: cells, by: .model, weights: .default, limit: 10)
-    #expect(rows.map(\.label) == ["claude-sonnet-5"])
+    #expect(rows.map(\.label) == ["Sonnet 5"])
 
     // Same label, real tokens: it is usage, and it appears.
     let earned = HistoryQuery.breakdown(
         cells: cells + [cell(bucket: queryBase + 1_800, model: "<synthetic>", output: 5)],
         by: .model, weights: .default, limit: 10)
-    #expect(earned.map(\.label) == ["claude-sonnet-5", "<synthetic>"])
+    #expect(earned.map(\.label) == ["Sonnet 5", "<synthetic>"])
 }
 
 @Test func breakdownOfOneWindowReconcilesWithItsScoreboardRow() {
@@ -569,7 +569,7 @@ private func regrantedWeek(start: Date, duration: TimeInterval = sevenDays,
 
     let rows = HistoryQuery.breakdown(cells: cells, by: .model, weights: .default, limit: 10)
 
-    #expect(rows.map(\.label) == ["claude-opus-5", "claude-sonnet-5"])
+    #expect(rows.map(\.label) == ["Opus 5", "Sonnet 5"])
     #expect(isClose(rows[0].units, 10 * Weights.default.output * 2.5))
 }
 

@@ -27,6 +27,7 @@ public enum SnapshotBuilder {
                              planCredit: PlanCredit? = nil,
                              reportedWindowStart: UsageUtilization.ReportedWindowStart? = nil,
                              trustedProvenAt: TimeInterval? = nil,
+                             fiveHourReadAt: TimeInterval? = nil,
                              surfaceBreakdown: UsageUtilization.SurfaceBreakdown? = nil) -> Snapshot {
 
         // A capture pins the window exactly: its resets_at IS the boundary, so
@@ -106,13 +107,17 @@ public enum SnapshotBuilder {
         }
 
         // The 5-hour reading stands on its own reset instant, so it survives or
-        // dies independently of the weekly window.
+        // dies independently of the weekly window. Its age is its own too
+        // (`Resolution.fiveHourReadAt`). A capture that was never reconciled
+        // has one date for both of its readings.
+        let fiveHourReadAt = (fiveHourReadAt ?? rateLimit?.capturedAt)
+            .map(Date.init(timeIntervalSince1970:))
         let fiveHour = rateLimit?.fiveHour.flatMap { reading -> FiveHourStatus? in
             let remaining = reading.resetsDate.timeIntervalSince(now)
             guard remaining > 0 else { return nil }
             return FiveHourStatus(usedPercent: reading.usedPercent,
                                   resetsAt: reading.resetsDate,
-                                  timeRemaining: remaining)
+                                  timeRemaining: remaining, readAt: fiveHourReadAt)
         }
 
         return Snapshot(

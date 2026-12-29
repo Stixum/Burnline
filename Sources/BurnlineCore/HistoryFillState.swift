@@ -98,7 +98,7 @@ extension HistoryFillState {
             return "Archived from \(day) so far. Still reading older transcripts."
         }
         return "Archived from \(day). Earlier weeks are gone: "
-            + "Claude Code deletes transcripts after 30 days."
+            + "Claude Code deletes transcripts after 30 days unless you change that."
     }
 }
 

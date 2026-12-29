@@ -11,9 +11,9 @@ A macOS menu bar app that shows where you *should* be in your Claude weekly usag
 64/65
 ```
 
-64% used, 65% of the week gone. One point ahead of pace. Settings can put the delta, the projection or the 5-hour figure there instead.
+64% used, 65% of the week gone. One point under pace. Settings can put the delta, the projection or the 5-hour figure there instead.
 
-<img src="docs/images/popover.png" alt="Burnline popover: 66 points ahead of pace, running cool, with a usage bar showing 18% used against an 85% end-of-day target" width="300">
+<img src="docs/images/popover.png" alt="Burnline popover: 15 points under pace, running cool. 48% used across all models, against a target of 63% now and 71% by the end of today. Day 4.4 of 7, resets Friday at 1:00 AM, 76% by the reset at this rate, and 22% of the 5-hour window used" width="300">
 
 - **Violet fill** is what you've spent.
 - **Solid marker** is where you should be right now.
@@ -52,7 +52,7 @@ Local files. No credentials, no telemetry, and no usage data ever leaves your Ma
 | `~/.claude/projects/**/*.jsonl` | read | Token counts between readings |
 | `~/Library/Application Support/Burnline/` | read/write | Its own cache and settings |
 | `~/.claude.json` | read | The `cachedUsageUtilization` block, plus your plan tier |
-| `~/.claude/settings.json` | read, and write on your click | The status line, backed up first |
+| `~/.claude/settings.json` | read, and write on your click | The status line, backed up first, and how long Claude Code keeps transcripts |
 
 From the transcripts it keeps each response's timestamp, model, token counts, project directory and the working directory Claude Code recorded (that is where project names come from), never the message text. `~/.claude.json` also lists every project path on your machine and your account's email; Burnline keeps nothing from it except the usage block and the plan tier string.
 
@@ -94,7 +94,7 @@ Claude Code then reports usage after every response in a terminal session. Skip 
 
 Between readings it extrapolates from token counts in `~/.claude/projects/**/*.jsonl`. Those see **only Claude Code on this Mac**. Browser sessions, the desktop app, and your other machines are invisible to them.
 
-Every real reading is account-wide and corrects for all of it. Only the forward guess is blind, and past an hour the popover says "Extrapolated" instead of "Live" and the menu bar figure gains a `~`. A reading dies with its window: past the reset it describes a period that no longer exists, so it is discarded.
+Every real reading is account-wide and corrects for all of it. Only the forward guess is blind, and past an hour the popover says "Extrapolated" instead of "Live" and the menu bar figure gains a `~`. So does an old 5-hour figure, which is never guessed forward. A reading dies with its window: past the reset it describes a period that no longer exists, so it is discarded.
 
 If the figure stops because **Claude Code is signed out**, the menu bar figure gains a `!` instead of a `~` — an extrapolation that can never correct itself is a stronger statement than one that will — and the popover says so, with a button that opens a Terminal window running `claude auth login`. Burnline never starts a sign-in on its own; you click, or nothing happens.
 
@@ -122,7 +122,7 @@ Click the chart icon in the popover for past weeks: this week's burn curve laid 
 
 <img src="docs/images/history.png" alt="Burnline History window: the burn curve switched to Percent, with this week's line breaking at a mid-window re-grant and climbing again from zero; below it five completed weeks with unit totals and Anthropic's recorded figures, then usage by project" width="620">
 
-Burnline builds this from the transcripts Claude Code still has, once, on first launch — about twenty seconds. **It keeps them, which matters, because Claude Code deletes its own transcripts after 30 days.** From then on it records each week as it closes.
+Burnline builds this from the transcripts Claude Code still has, once, on first launch. That takes from a few seconds to a couple of minutes, depending on how many there are. **It keeps them, which matters, because Claude Code deletes its own transcripts after 30 days unless you change that.** From then on it records each week as it closes.
 
 Two honest limits worth knowing:
 
@@ -135,21 +135,21 @@ Two honest limits worth knowing:
 
 It sends no message; if it has to fall back to `/usage`, Claude Code sends one small Haiku request. Normally it takes a few seconds; the `/usage` fallback takes about half a minute.
 
-**Burnline asks once, and never turns it on itself.** When the figure has gone a day without a reading from Anthropic (or there is none at all and no status line has reported), the popover offers it. "Turn on…" opens Settings and asks you to confirm; "No thanks" is remembered and the offer does not come back. The switch is always in Settings, under General, and once it is off no further session is started. Nothing is installed or scheduled outside the app: the refresh only runs while Burnline is running.
+**Burnline asks once, and never turns it on itself.** When the figure has gone a day without a reading from Anthropic (or there is none at all and no status line has reported), the popover offers it. "Turn on…" opens Settings and asks you to confirm; "No thanks" is remembered and the offer does not come back. The switch is always in Settings, under General, and once it is off Burnline starts a session only when you click Refresh. Nothing is installed or scheduled outside the app: the refresh only runs while Burnline is running.
 
 If a refresh fails, it tries again after five minutes, then ten, twenty and forty, and then settles back at its normal pace.
 
-Before starting a session it runs `claude auth status`, which reads no network and spends nothing, and skips the session entirely if there is no usable credential — a signed-out session cannot refresh anything. While that is true the Refresh control is hidden rather than left to spin.
+Before starting a session, and when the figure is old even with this off, it runs `claude auth status`, which reads no network and spends nothing. It skips the session entirely if there is no usable credential — a signed-out session cannot refresh anything. While that is true the Refresh control is hidden rather than left to spin.
 
 **macOS will ask for folder access the first time, naming Claude Code.** Documents, Downloads, whatever cloud drives you have. That is Claude Code looking at your home directory when it starts, which it does whenever you run it.
 
 **Decline all of them. It still works, and Burnline never wanted them.** Verified on a clean machine with the `/usage` session; the newer usage request has not been tried on one.
 
-The sessions it starts contact Anthropic. Leave the setting off and the only network request left is the update check.
+The sessions it starts contact Anthropic. Leave the setting off, and unless you click Refresh the only network request left is the update check.
 
 ## Notifications
 
-**"Send notifications" is off by default.** Turn it on in Settings and Burnline posts a macOS notification when you slip a set number of points behind pace, or when weekly or 5-hour usage reaches a percentage you pick. macOS asks for notification permission the first time you enable it.
+**"Send notifications" is off by default.** Turn it on in Settings and Burnline posts a macOS notification when you go a set number of points over pace, when weekly or 5-hour usage reaches a percentage you pick, or when Anthropic marks a model's own weekly limit as a warning or critical. macOS asks for notification permission the first time you enable it.
 
 Each threshold fires once per allowance and re-arms when a new one starts — at its own reset, or when Anthropic re-grants the weekly limit mid-window. A nudge, not a nag.
 
@@ -188,7 +188,7 @@ Everything funnels through **`SnapshotBuilder`**, which builds the one immutable
 - `SnapshotBuilder.windowFromReset`: Anthropic's reset instant plus now, into window bounds. A week is exactly 168 hours. `WindowMath` does the same from the typed stand-in schedule, on the wall clock.
 - `TranscriptScanner`: walks `~/.claude/projects` incrementally. `ConsumptionModel` weights the result.
 - `RateLimitHighWater`: picks which reading to trust when sources disagree, which they routinely do, and decides whether a falling figure is a re-grant or a replay.
-- `UsagePoller`: the only thing that starts a process. It and the Sparkle update check are the only routes to the network.
+- `UsagePoller`: starts the Claude Code session behind a refresh. It and the Sparkle update check are the only routes to the network. Two other things start a process: `ClaudeAuthProbe` runs `claude auth status`, and the sign-in button opens Terminal.
 
 Two rules worth knowing before you change anything:
 

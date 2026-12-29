@@ -218,6 +218,17 @@ public enum CaptureSelection {
             return mark.provenAt
         }
 
+        /// The date behind the 5-hour figure's age: its own mark's proof, else
+        /// its last sighting. `nil` when there is no 5-hour figure.
+        ///
+        /// 🔴 Never the weekly dates. The two are reconciled apart, so a new
+        /// 5-hour window can arrive beside a weekly figure proven hours ago,
+        /// and an old 5-hour figure can sit beside a fresh weekly one.
+        public var fiveHourReadAt: TimeInterval? {
+            guard trusted?.fiveHour != nil, let mark = highWater.fiveHour else { return nil }
+            return min(mark.capturedAt, mark.provenAt ?? mark.capturedAt)
+        }
+
         /// The latest instant any reading for a week still running was PROVEN
         /// minted: the poll's anchor, so `nil` (nothing proven) polls.
         ///

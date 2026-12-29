@@ -865,6 +865,7 @@ final class UsageStore {
                                          planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                          reportedWindowStart: utilization?.weeklyWindowStart,
                                          trustedProvenAt: resolution.trustedProvenAt,
+                                         fiveHourReadAt: resolution.fiveHourReadAt,
                                          surfaceBreakdown: utilization?.surfaceBreakdown)
 
         // Before the observation feed's guards: the evaluation must run on

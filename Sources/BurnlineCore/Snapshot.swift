@@ -9,8 +9,14 @@ public struct FiveHourStatus: Equatable, Sendable {
     /// Seconds until `resetsAt`, resolved at build time so no view does clock
     /// arithmetic of its own.
     public let timeRemaining: TimeInterval
+    /// When this figure was read, or last proven current. Its own date, because
+    /// it outlives the weekly one: a weekly reset drops the live source while
+    /// this window still has hours to run.
+    public let readAt: Date?
 
-    public init(usedPercent: Double, resetsAt: Date, timeRemaining: TimeInterval) {
+    public init(usedPercent: Double, resetsAt: Date, timeRemaining: TimeInterval,
+                readAt: Date? = nil) {
+        self.readAt = readAt
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
         self.timeRemaining = timeRemaining
@@ -35,7 +41,14 @@ public struct FiveHourStatus: Equatable, Sendable {
 
     /// The popover row value, assembled here so the view body stays declarative.
     public var rowValue: String {
-        "\(DisplayValue.whole(usedPercent))% · \(remainingDescription) left"
+        let value = "\(DisplayValue.whole(usedPercent))% · \(remainingDescription) left"
+        return staleAge.map { "\(value) · \($0)" } ?? value
+    }
+
+    /// "3h ago" once the reading is an hour old, or `nil` while it is fresh.
+    public var staleAge: String? {
+        let age = readAt.map { Date().timeIntervalSince($0) }
+        return CaptureAge.isStale(age) ? CaptureAge.description(age) : nil
     }
 }
 
@@ -302,16 +315,6 @@ public struct Snapshot: Equatable, Sendable {
         guard let estimate = estimatedPercent else { return nil }
         return activeTarget(mode) - estimate
     }
-
-    public func isUnder(_ mode: TargetMode) -> Bool? {
-        guard let delta = delta(mode) else { return nil }
-        return delta >= 0
-    }
-
-    /// Positive means under budget, against the real-time target.
-    public var deltaPercent: Double? { delta(.realTime) }
-
-    public var isUnderBudget: Bool? { isUnder(.realTime) }
 
     /// The caption under the popover's bar: the weekly figure, named as the
     /// all-models limit (History check fix 3, 2026-11-26).

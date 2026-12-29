@@ -39,7 +39,7 @@ public enum DisplayValue {
     /// `1 point`, `12 points` — the delta, with its noun agreeing with it.
     ///
     /// Four surfaces print this figure (the popover hero, the menu bar
-    /// accessibility label, the behind-pace notification body and the Settings
+    /// accessibility label, the over-pace notification body and the Settings
     /// stepper) and all four read `1 points` at the one value a user is most
     /// likely to sit on, since the delta crosses ±1 every few minutes. Rounding
     /// happens here rather than at the call site, so the noun agrees with the

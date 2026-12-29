@@ -104,7 +104,7 @@ public struct HistoryFill: Sendable {
     public func cells(from: Date, to: Date,
                       onProgress: @Sendable (Progress) -> Void) throws -> Result {
         let readStartedAt = clock()
-        let parser = TranscriptParser()
+        let reader = TranscriptReader(parser: TranscriptParser())
         let step = Int(Bucket.seconds)
         var totals: [Cell: TokenCounts] = [:]
         var directories: [String: Set<String>] = [:]
@@ -125,14 +125,13 @@ public struct HistoryFill: Sendable {
             // count; see `Progress`.
             defer { onProgress(Progress(filesOpened: index + 1, filesTotal: files.count)) }
 
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { continue }
+            guard let (parsed, _) = reader.read(url, from: 0, after: nil, tail: .parse) else { continue }
             filesOpened += 1
 
             // Every file examined, not just the ones that emit rows: the display
             // name a directory resolves to depends on which other directories
             // are in the set, so the set has to be the corpus, not the survivors.
             let directory = HistoryArchive.projectDirectory(of: url.path)
-            let parsed = parser.parse(data, after: nil)
             directories[directory, default: []].formUnion(parsed.workingDirectories)
 
             for record in parsed.records {

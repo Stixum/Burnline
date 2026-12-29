@@ -24,10 +24,6 @@ public enum ConsumptionModel {
               model: record.model, weights: weights)
     }
 
-    public static func totalUnits(for records: [UsageRecord], weights: Weights) -> Double {
-        records.reduce(0) { $0 + units(for: $1, weights: weights) }
-    }
-
     /// Model id → rate, resolved once.
     ///
     /// `Weights.modelMultipliers` is an ordered array matched by substring, on

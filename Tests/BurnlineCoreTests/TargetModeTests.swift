@@ -49,7 +49,7 @@ private func window(dayIndex: Double) -> Window {
     #expect(abs(snapshot.delta(.realTime)! - (w.targetPercent - 64)) < 1e-9)
     #expect(abs(snapshot.delta(.endOfDay)! - (500.0 / 7 - 64)) < 1e-9)
     // Under budget against end-of-day, only just under against real time.
-    #expect(snapshot.isUnder(.endOfDay) == true)
+    #expect(snapshot.paceGap(.endOfDay)?.side == .under)
 }
 
 @Test func deltaIsNilWithoutAnEstimateInEitherMode() {
@@ -59,7 +59,7 @@ private func window(dayIndex: Double) -> Window {
                             isScanning: false)
     #expect(snapshot.delta(.realTime) == nil)
     #expect(snapshot.delta(.endOfDay) == nil)
-    #expect(snapshot.isUnder(.realTime) == nil)
+    #expect(snapshot.paceGap(.realTime) == nil)
 }
 
 // MARK: - Menu bar rendering

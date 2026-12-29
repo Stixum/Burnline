@@ -167,6 +167,7 @@ let snapshot = SnapshotBuilder.build(cache: cache, settings: settings,
                                      planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
                                      reportedWindowStart: utilization?.weeklyWindowStart,
                                      trustedProvenAt: resolution.trustedProvenAt,
+                                     fiveHourReadAt: resolution.fiveHourReadAt,
                                      surfaceBreakdown: utilization?.surfaceBreakdown)
 
 // The per-model weekly limit, read off the SNAPSHOT rather than off the
@@ -444,8 +445,8 @@ if noteSettings.enabled {
     let weeklyReset = snapshot.window.end.timeIntervalSince1970
     let weeklyEpoch = (snapshot.regrant?.startedAt ?? snapshot.window.start)
         .timeIntervalSince1970
-    // Points behind the target — negative while under budget.
-    describe("behind-pace", signal: .behindPace,
+    // Points over the target — negative while under pace.
+    describe("over-pace", signal: .behindPace,
              value: snapshot.delta(settings.targetMode).map { -$0 },
              threshold: noteSettings.behindPacePoints,
              mark: marks.behindPace, resetsAt: weeklyReset,

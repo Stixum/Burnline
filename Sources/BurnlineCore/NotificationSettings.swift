@@ -5,7 +5,9 @@ import Foundation
 /// the first enable, so a user who never touches this pays nothing.
 public struct NotificationSettings: Equatable, Sendable, Codable {
     public var enabled: Bool
-    /// Fires when the delta reaches this many points *behind* the target.
+    /// Fires at this many points *over* pace. The app stopped saying "behind"
+    /// in 2026-12, but this name is the key in everyone's settings.json, so
+    /// renaming it would reset their choice.
     public var behindPacePoints: Double
     /// Fires when the displayed weekly estimate reaches this percentage.
     public var weeklyPercent: Double

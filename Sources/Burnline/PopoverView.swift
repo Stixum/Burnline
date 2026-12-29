@@ -138,27 +138,21 @@ struct PopoverView: View {
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            let delta = snapshot.delta(mode) ?? 0
-            let under = snapshot.isUnder(mode) ?? true
+            let gap = snapshot.paceGap(mode) ?? PaceGap(usedPercent: 0, targetPercent: 0)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(DisplayValue.whole(abs(delta)))")
+                // On pace there is no number to show, so the words take its place.
+                Text(gap.side == .on ? "On pace" : "\(gap.points)")
                     .font(.system(size: 34, weight: .heavy)).monospacedDigit()
                     .foregroundStyle(Theme.textPrimary)
-                // The noun agrees with the figure beside it: the hero renders
-                // the number at 34pt and the words at 12pt, so it takes the
-                // unit alone rather than the whole `DisplayValue.points`
-                // string. "ahead of / behind pace" is the app's one vocabulary
-                // for this comparison — the menu bar's spoken label, the
-                // notification body and the Settings stepper all use it.
-                Text("\(DisplayValue.pointsUnit(abs(delta))) \(under ? "ahead of pace" : "behind pace")")
+                Text(gap.unitAndSide)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.textMuted)
             }
             .padding(.top, 8)
             // Word + arrow + color. Never color alone.
-            Text(under ? "↓ Running cool" : "↑ Running hot")
+            Text(gap.runningLine)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(under ? Theme.success : Theme.danger)
+                .foregroundStyle(gap.side == .over ? Theme.danger : Theme.success)
         }
     }
 

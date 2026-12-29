@@ -158,7 +158,7 @@ public enum HistoryChartMode: Hashable, CaseIterable, Sendable {
     /// - a week that reached 12% renders identically to one that reached 95%,
     ///   which is the misread this chart exists to prevent;
     /// - the pace diagonal stops being the plot area's diagonal, so "above the
-    ///   line" stops meaning "ahead of pace" and starts meaning nothing;
+    ///   line" stops meaning "over pace" and starts meaning nothing;
     /// - a re-grant's drop is scaled by whatever else happens to be on screen,
     ///   so the same event looks different in different weeks.
     ///

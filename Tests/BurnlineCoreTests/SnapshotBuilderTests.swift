@@ -31,7 +31,7 @@ private func cache(units: Int, at date: Date) -> ScanCache {
 
     #expect(snapshot.estimatedPercent == nil)
     #expect(snapshot.projectedPercent == nil)
-    #expect(snapshot.deltaPercent == nil)
+    #expect(snapshot.delta(.realTime) == nil)
     #expect(snapshot.targetPercent > 0)
     #expect(snapshot.isPaceOnly)
 }
@@ -50,7 +50,7 @@ private func cache(units: Int, at date: Date) -> ScanCache {
     #expect(abs(try #require(snapshot.estimatedPercent) - 40) < 1e-6)
     #expect(snapshot.isPaceOnly == false)
     // delta is target - estimate: positive means under budget
-    #expect(abs(try #require(snapshot.deltaPercent) - (snapshot.targetPercent - 40)) < 1e-6)
+    #expect(abs(try #require(snapshot.delta(.realTime)) - (snapshot.targetPercent - 40)) < 1e-6)
 }
 
 @Test func unitsOutsideTheWindowDoNotCount() {
@@ -62,13 +62,13 @@ private func cache(units: Int, at date: Date) -> ScanCache {
     #expect(snapshot.unitsInWindow == 0)
 }
 
-@Test func isUnderBudgetWhenEstimateTrailsTarget() {
+@Test func anEstimateBelowTheTargetIsUnderPace() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let window = WindowMath.window(for: settings().resetSchedule, now: now)
     let anchors = [CalibrationAnchor(timestamp: now, observedPercent: 50, unitsInWindow: 5_000)]
     let low = SnapshotBuilder.build(cache: cache(units: 10, at: window.start.addingTimeInterval(60)),
                                     settings: settings(anchors: anchors), now: now, isScanning: false)
-    #expect(low.isUnderBudget == true)
+    #expect(low.paceGap(.realTime)?.side == .under)
 }
 
 @Test func scanningFlagIsCarriedThrough() {

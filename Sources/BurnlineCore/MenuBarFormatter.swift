@@ -4,7 +4,6 @@ import Foundation
 /// against a light or dark bar depending on the user's wallpaper, so the
 /// label must survive both. All color lives in the popover.
 public enum MenuBarFormatter {
-    private static let displayCeiling: Double = 999
     /// Shown when the selected format has nothing to say. Never substitute
     /// another number for it — at four characters wide, an unlabelled figure in
     /// the wrong format reads as the right one.
@@ -100,10 +99,10 @@ public enum MenuBarFormatter {
             return mark("\(whole(estimated))/\(pace)", snapshot)
 
         case .delta:
-            // `Snapshot.delta` is target - estimate, so positive means under.
-            // Inverted here: on a usage meter a leading + reads as overspent.
-            guard let delta = snapshot.delta(target) else { return markBlocked(empty, snapshot) }
-            let over = whole(-delta)
+            // + means over pace: on a usage meter it reads as overspent.
+            guard let over = snapshot.paceGap(target)?.signedPoints else {
+                return markBlocked(empty, snapshot)
+            }
             return mark(over > 0 ? "+\(over)" : "\(over)", snapshot)
 
         case .projection:
@@ -111,12 +110,14 @@ public enum MenuBarFormatter {
             return mark("\(whole(projected))%", snapshot)
 
         case .fiveHour:
-            // Both branches take `markBlocked` and neither takes `mark`: this
-            // figure is a capture's own number and is never extrapolated, so it
-            // has no tilde to earn — but it is frozen by a block like everything
-            // else, and within five hours of one it is `—` anyway.
+            // Never extrapolated, so an old one is simply out of date. It takes
+            // the same tilde: a figure read hours ago must not look current.
             guard let fiveHour = snapshot.fiveHour else { return markBlocked(empty, snapshot) }
-            return markBlocked("\(whole(fiveHour.usedPercent))%", snapshot)
+            let text = "\(whole(fiveHour.usedPercent))%"
+            guard !snapshot.isAuthBlocked, fiveHour.staleAge != nil else {
+                return markBlocked(text, snapshot)
+            }
+            return approximate + text
 
         case .used:
             guard let estimated = snapshot.estimatedPercent else { return markBlocked(empty, snapshot) }
@@ -134,14 +135,12 @@ public enum MenuBarFormatter {
         let frame = target == .endOfDay ? "allowed by the end of today" : "through the weekly window"
 
         var label: String
-        if let estimated = snapshot.estimatedPercent {
-            let delta = abs(snapshot.delta(target) ?? 0)
-            let direction = (snapshot.isUnder(target) ?? true) ? "ahead of pace" : "behind pace"
+        if let estimated = snapshot.estimatedPercent, let gap = snapshot.paceGap(target) {
             // Names the limit (History check fix 3): the four-character bar
             // has no room for it, the spoken label does.
             label = "Burnline: \(whole(estimated)) percent used across "
                 + "\(UsageUtilization.allModelsName), \(pace) percent \(frame), "
-                + "\(DisplayValue.points(delta)) \(direction)"
+                + gap.phrase
         } else {
             label = "Burnline: \(pace) percent \(frame), no usage figure yet"
         }
@@ -166,6 +165,7 @@ public enum MenuBarFormatter {
         if display == .fiveHour, let fiveHour = snapshot.fiveHour {
             label += ". 5-hour window \(whole(fiveHour.usedPercent)) percent used, "
                 + "\(fiveHour.remainingDescription) left"
+            if let age = fiveHour.staleAge { label += ", read \(age)" }
         }
         return label
     }
