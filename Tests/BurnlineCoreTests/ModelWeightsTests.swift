@@ -231,5 +231,5 @@ func aModelsCacheReadPriceIsClampedLikeEveryOtherWeight(typed: String, expected:
         UsageRecord(timestamp: start, model: $0, inputTokens: counts.input, outputTokens: counts.output,
                     cacheWriteTokens: counts.cacheWrite, cacheReadTokens: counts.cacheRead)
     }
-    #expect(close(ConsumptionModel.totalUnits(for: records, weights: .default), expected))
+    #expect(close(records.reduce(0) { $0 + ConsumptionModel.units(for: $1, weights: .default) }, expected))
 }

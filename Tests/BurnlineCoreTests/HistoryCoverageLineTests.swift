@@ -17,7 +17,7 @@ private let begins = Date(timeIntervalSince1970: 1_790_000_000)
 /// Once the fill is done the date is the horizon, and says why.
 @Test func afterTheFillTheCoverageLineNamesTheHorizon() {
     let finished = "Archived from \(HistoryLabels.day(begins)). Earlier weeks are gone: "
-        + "Claude Code deletes transcripts after 30 days."
+        + "Claude Code deletes transcripts after 30 days unless you change that."
 
     #expect(HistoryFillState.complete.coverageLine(begins: begins) == finished)
     #expect(HistoryFillState.failed("x").coverageLine(begins: begins) == finished)

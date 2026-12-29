@@ -37,7 +37,7 @@ public enum MenuBarMode: String, Equatable, Sendable, Codable, CaseIterable {
         case .usedOverTarget:
             return "Used over the pace target."
         case .delta:
-            return "Points ahead of or behind pace; + means behind."
+            return "Points over or under pace; + means over."
         case .projection:
             return "Where the week lands if you carry on at this rate."
         case .fiveHour:

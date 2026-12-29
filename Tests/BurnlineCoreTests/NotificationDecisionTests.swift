@@ -219,8 +219,8 @@ private func fiveHourAt(_ percent: Double, resetsIn: TimeInterval = 6_000) -> Fi
         targetMode: .realTime, marks: NotificationMarks(),
         timeZone: TimeZone(identifier: "America/Chicago")!)
     let emission = result.emissions[0]
-    #expect(emission.title == "Behind pace")
-    #expect(emission.body.contains("16 points behind pace"))
+    #expect(emission.title == "Burning too fast")
+    #expect(emission.body.hasPrefix("16 points over pace"))
     #expect(emission.body.contains("day 3 of 7"))
     #expect(emission.identifier == "burnline.behind-pace")
 }

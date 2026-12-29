@@ -27,7 +27,7 @@ public struct TranscriptScanner: Sendable {
         let retentionCutoff = now.addingTimeInterval(-ScanCache.retention)
         var cache = incoming.isCompatible && incoming.isWhole(from: retentionCutoff) ? incoming : ScanCache()
         cache.trimmedBefore = cache.trimmedBefore ?? 0
-        let parser = TranscriptParser()
+        let reader = TranscriptReader(parser: TranscriptParser())
         var seen = Set<String>()
 
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
@@ -69,8 +69,13 @@ public struct TranscriptScanner: Sendable {
                 continue
             }
 
-            let (parsed, newOffset) = readAppended(at: url, from: state.offset,
-                                                  after: state.lastMessage, parser: parser)
+            // From `offset` to the last complete line. Never past a partial
+            // trailing write: sessions are appended to live. A file that
+            // cannot be read keeps its place.
+            let (parsed, newOffset) = reader.read(url, from: state.offset,
+                                                  after: state.lastMessage, tail: .leave)
+                ?? (TranscriptParser.Parsed(records: [], lastMessage: state.lastMessage,
+                                            workingDirectories: []), state.offset)
             for record in parsed.records {
                 let key = String(Bucket.key(for: record.timestamp))
                 let counts = TokenCounts(input: record.inputTokens,
@@ -93,24 +98,5 @@ public struct TranscriptScanner: Sendable {
         cache.files = cache.files.filter { seen.contains($0.key) }
         cache.evict(before: retentionCutoff)
         return cache
-    }
-
-    /// Reads from `offset` to the last complete line. Never advances past a
-    /// partial trailing write — sessions are appended to live.
-    private func readAppended(at url: URL, from offset: Int, after continuation: TranscriptParser.Continuation?,
-                              parser: TranscriptParser) -> (TranscriptParser.Parsed, Int) {
-        let nothing = TranscriptParser.Parsed(records: [], lastMessage: continuation,
-                                              workingDirectories: [])
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return (nothing, offset) }
-        defer { try? handle.close() }
-
-        if offset > 0 {
-            guard (try? handle.seek(toOffset: UInt64(offset))) != nil else { return (nothing, offset) }
-        }
-        guard let data = try? handle.readToEnd(), !data.isEmpty else { return (nothing, offset) }
-        guard let lastNewline = data.lastIndex(of: UInt8(ascii: "\n")) else { return (nothing, offset) }
-
-        let complete = data[data.startIndex...lastNewline]
-        return (parser.parse(Data(complete), after: continuation), offset + complete.count)
     }
 }

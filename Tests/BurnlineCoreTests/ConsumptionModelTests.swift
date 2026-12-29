@@ -82,7 +82,7 @@ func defaultMultiplierFollowsCurrentPrices(model: String, expected: Double) {
 @Test func totalSumsRecords() {
     let records = [record(model: "claude-sonnet-5", output: 10),
                    record(model: "claude-sonnet-5", output: 20)]
-    #expect(abs(ConsumptionModel.totalUnits(for: records, weights: .default) - 150) < 1e-9)
+    #expect(abs(records.reduce(0) { $0 + ConsumptionModel.units(for: $1, weights: .default) } - 150) < 1e-9)
 }
 
 @Test func resolvedMultipliersAgreeWithSubstringMatching() {

@@ -661,7 +661,8 @@ public enum HistoryQuery {
                                                weights: weights)
             let label = switch dimension {
             case .project: row.project
-            case .model: row.model
+            // Two ids of one model, dated and not, share a bar.
+            case .model: ModelName.display(row.model)
             }
             totals[label, default: 0] += units
             total += units

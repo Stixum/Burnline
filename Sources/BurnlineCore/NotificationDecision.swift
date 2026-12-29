@@ -53,18 +53,20 @@ public enum NotificationDecision {
         let weeklyEpoch = (snapshot.regrant?.startedAt ?? snapshot.window.start)
             .timeIntervalSince1970
 
-        // Behind pace: delta is positive-means-under-budget, so "behind by N
-        // points" is delta <= -N. Evaluated against the user's configured
+        // Over pace: delta is positive-means-under-budget, so "over by N
+        // points" is delta <= -N. The gap in the text is of whole figures, and
+        // a whole threshold means it never prints less than the threshold. Evaluated against the user's configured
         // Compare-against mode — the same number the popover headline shows.
-        if let delta = snapshot.delta(targetMode), delta <= -settings.behindPacePoints,
+        if let delta = snapshot.delta(targetMode), let gap = snapshot.paceGap(targetMode),
+           delta <= -settings.behindPacePoints,
            !NotificationMarks.suppresses(marks.behindPace, resetsAt: weeklyReset,
                                          threshold: settings.behindPacePoints,
                                          epochStartedAt: weeklyEpoch) {
             let day = DisplayValue.floor(min(snapshot.window.dayIndex, 6)) + 1
             emissions.append(Emission(
                 signal: .behindPace,
-                title: "Behind pace",
-                body: "\(DisplayValue.points(-delta)) behind pace, day \(day) of 7"))
+                title: "Burning too fast",
+                body: "\(gap.phrase), day \(day) of 7"))
             updated.behindPace = NotificationMarks.Mark(
                 resetsAt: weeklyReset, threshold: settings.behindPacePoints,
                 epochStartedAt: weeklyEpoch)

@@ -68,6 +68,14 @@ public enum SnapshotBuilder {
         // measured from. Under `.paceOnly` there is no usage figure at all.
         let epoch: Snapshot.Regrant?
 
+        // The age counts from the last PROOF of this figure when there is one
+        // (`Resolution.trustedProvenAt`), never later than the capture. Only
+        // the label's date moves: the window check and the extrapolation below
+        // keep `capturedAt`.
+        let readAt = rateLimit.map {
+            Date(timeIntervalSince1970: min($0.capturedAt, trustedProvenAt ?? $0.capturedAt))
+        }
+
         // The capture's percentage is only meaningful inside the window it was
         // taken in. Once that window resets, the number is about a period that
         // no longer exists.
@@ -85,12 +93,7 @@ public enum SnapshotBuilder {
             estimated = extrapolate(capture: capture, cache: cache, window: window,
                                     epoch: epoch, weights: settings.weights)
             capturedPercent = capture.sevenDay.usedPercent
-            // The age counts from the last PROOF of this figure when there
-            // is one (`Resolution.trustedProvenAt`), never later than the
-            // capture. Only the label's date moves: the window check above and
-            // the extrapolation below keep `capturedAt`.
-            source = .live(capturedAt: Date(timeIntervalSince1970:
-                min(capture.capturedAt, trustedProvenAt ?? capture.capturedAt)))
+            source = .live(capturedAt: readAt ?? capture.capturedDate)
         } else if let calibrated = Calibration.estimatedPercent(
             unitsInWindow: units, anchors: settings.calibrationAnchors,
             weights: settings.weights, now: now) {
@@ -112,7 +115,7 @@ public enum SnapshotBuilder {
             guard remaining > 0 else { return nil }
             return FiveHourStatus(usedPercent: reading.usedPercent,
                                   resetsAt: reading.resetsDate,
-                                  timeRemaining: remaining)
+                                  timeRemaining: remaining, readAt: readAt)
         }
 
         return Snapshot(

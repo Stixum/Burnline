@@ -70,59 +70,84 @@ public struct TranscriptParser {
     /// read boundary, and the continuation emits only the increase. A line
     /// with no id is never merged: no evidence of a repeat means count it.
     public func parse(_ data: Data, after continuation: Continuation?) -> Parsed {
-        var records: [UsageRecord] = []
-        let decoder = JSONDecoder()
+        var pass = pass(after: continuation)
+        pass.consume(data)
+        return pass.parsed
+    }
+
+    func pass(after continuation: Continuation?) -> Pass {
+        Pass(parser: self, after: continuation)
+    }
+
+    /// One read of a file, fed whole lines in as many pieces as the caller
+    /// likes. Where the pieces are cut changes nothing in `parsed`.
+    struct Pass {
+        private let parser: TranscriptParser
+        private let decoder = JSONDecoder()
+        private var records: [UsageRecord] = []
+        private var workingDirectories = Set<String>()
 
         // The open group: its id, the per-field maximum seen so far, what has
         // already been credited for it (by an earlier read, or by the record
         // below), and where its record sits in `records` once one exists.
-        var currentId = continuation?.id
-        var currentMax = continuation?.counts ?? .zero
-        var credited = continuation?.counts ?? .zero
-        var currentIndex: Int?
-        var workingDirectories = Set<String>()
+        private var currentId: String?
+        private var currentMax: TokenCounts
+        private var credited: TokenCounts
+        private var currentIndex: Int?
 
-        for line in data.split(separator: Self.newline, omittingEmptySubsequences: true) {
-            let lineData = Data(line)
-            // Cheap prefilter: most lines are tool results and never mention usage.
-            guard lineData.range(of: Self.usageNeedle) != nil else { continue }
-            guard let raw = try? decoder.decode(TranscriptLine.self, from: lineData) else { continue }
-            guard raw.type == "assistant",
-                  let usage = raw.message?.usage,
-                  let stamp = raw.timestamp,
-                  let timestamp = date(from: stamp) else { continue }
-            if let cwd = raw.cwd { workingDirectories.insert(cwd) }
-
-            let counts = TokenCounts(input: usage.inputTokens ?? 0,
-                                     output: usage.outputTokens ?? 0,
-                                     cacheWrite: usage.cacheCreationInputTokens ?? 0,
-                                     cacheRead: usage.cacheReadInputTokens ?? 0)
-            let model = raw.message?.model ?? ""
-
-            if let id = raw.message?.id, id == currentId {
-                let grown = Self.max(currentMax, counts)
-                guard grown != currentMax else { continue }
-                currentMax = grown
-                let delta = Self.difference(grown, credited)
-                credited = grown
-                if let index = currentIndex {
-                    records[index] = Self.record(records[index], adding: delta)
-                } else {
-                    records.append(Self.record(timestamp: timestamp, model: model, counts: delta))
-                    currentIndex = records.count - 1
-                }
-                continue
-            }
-
-            currentId = raw.message?.id
-            currentMax = counts
-            credited = counts
-            records.append(Self.record(timestamp: timestamp, model: model, counts: counts))
-            currentIndex = currentId == nil ? nil : records.count - 1
+        fileprivate init(parser: TranscriptParser, after continuation: Continuation?) {
+            self.parser = parser
+            currentId = continuation?.id
+            currentMax = continuation?.counts ?? .zero
+            credited = continuation?.counts ?? .zero
         }
-        return Parsed(records: records,
-                      lastMessage: currentId.map { Continuation(id: $0, counts: currentMax) },
-                      workingDirectories: workingDirectories)
+
+        var parsed: Parsed {
+            Parsed(records: records,
+                   lastMessage: currentId.map { Continuation(id: $0, counts: currentMax) },
+                   workingDirectories: workingDirectories)
+        }
+
+        mutating func consume(_ data: Data) {
+            for line in data.split(separator: TranscriptParser.newline, omittingEmptySubsequences: true) {
+                let lineData = Data(line)
+                // Cheap prefilter: most lines are tool results and never mention usage.
+                guard lineData.range(of: TranscriptParser.usageNeedle) != nil else { continue }
+                guard let raw = try? decoder.decode(TranscriptLine.self, from: lineData) else { continue }
+                guard raw.type == "assistant",
+                      let usage = raw.message?.usage,
+                      let stamp = raw.timestamp,
+                      let timestamp = parser.date(from: stamp) else { continue }
+                if let cwd = raw.cwd { workingDirectories.insert(cwd) }
+
+                let counts = TokenCounts(input: usage.inputTokens ?? 0,
+                                         output: usage.outputTokens ?? 0,
+                                         cacheWrite: usage.cacheCreationInputTokens ?? 0,
+                                         cacheRead: usage.cacheReadInputTokens ?? 0)
+                let model = raw.message?.model ?? ""
+
+                if let id = raw.message?.id, id == currentId {
+                    let grown = TranscriptParser.max(currentMax, counts)
+                    guard grown != currentMax else { continue }
+                    currentMax = grown
+                    let delta = TranscriptParser.difference(grown, credited)
+                    credited = grown
+                    if let index = currentIndex {
+                        records[index] = TranscriptParser.record(records[index], adding: delta)
+                    } else {
+                        records.append(TranscriptParser.record(timestamp: timestamp, model: model, counts: delta))
+                        currentIndex = records.count - 1
+                    }
+                    continue
+                }
+
+                currentId = raw.message?.id
+                currentMax = counts
+                credited = counts
+                records.append(TranscriptParser.record(timestamp: timestamp, model: model, counts: counts))
+                currentIndex = currentId == nil ? nil : records.count - 1
+            }
+        }
     }
 
     private static func max(_ a: TokenCounts, _ b: TokenCounts) -> TokenCounts {
