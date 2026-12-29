@@ -9,16 +9,16 @@
     <description>Updates for Burnline</description>
     <language>en</language>
     <item>
-      <title>1.12.1</title>
-      <pubDate>Tue, 29 Dec 2026 16:32:15 +0000</pubDate>
-      <sparkle:version>24</sparkle:version>
-      <sparkle:shortVersionString>1.12.1</sparkle:shortVersionString>
+      <title>1.13</title>
+      <pubDate>Tue, 29 Dec 2026 23:07:01 +0000</pubDate>
+      <sparkle:version>25</sparkle:version>
+      <sparkle:shortVersionString>1.13</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/Stixum/Burnline/releases/tag/v1.12.1</sparkle:releaseNotesLink>
+      <sparkle:releaseNotesLink>https://github.com/Stixum/Burnline/releases/tag/v1.13</sparkle:releaseNotesLink>
       <enclosure
-        url="https://github.com/Stixum/Burnline/releases/download/v1.12.1/Burnline.dmg"
-        sparkle:edSignature="xfADI4rbw8l5DRkYdxy0HpoIz70IJULwYVVl5Gwi6aByRUc8LwGI7N6kIklifxXDy89yfbgPUsg2aFhPP8bmDg=="
-        length="5187288"
+        url="https://github.com/Stixum/Burnline/releases/download/v1.13/Burnline.dmg"
+        sparkle:edSignature="uM0xfMeAid4riS0O90ivsMIlqIiUNU7pJY9B/PJukeHGPqD5kP1KYHdDzUhjKn2lTHFndRdvmoKPkvldYVY9BA=="
+        length="5223570"
         type="application/octet-stream"/>
     </item>
   </channel>
