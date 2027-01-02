@@ -9,8 +9,8 @@ import Foundation
 /// - `rate-limits.json`, written by a shell script that any local process could
 ///   also write,
 /// - `scan-cache.json` and `settings.json`, both plain JSON on disk,
-/// - a **weight typed into the Settings text field**, which multiplies token
-///   counts and can overflow the product to infinity.
+/// - a **weight typed into `settings.json`**, which multiplies token counts and
+///   can overflow the product to infinity.
 ///
 /// That last one needs no attacker at all. A menu bar app should render a silly
 /// number, never die, so every Double→Int display conversion goes through here.

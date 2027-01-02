@@ -32,7 +32,7 @@ public enum HistoryLabels {
     /// into each caller's object file, so adding one later renames the symbol
     /// every existing caller references.
     public static func units(_ value: Double, isLowerBound: Bool) -> String {
-        // A weight typed into the Settings field can overflow the product to
+        // A weight typed into `settings.json` can overflow the product to
         // infinity, and `String(format:)` would print `inf`. Same class of
         // defect `DisplayValue` exists for.
         guard value.isFinite else { return "—" }

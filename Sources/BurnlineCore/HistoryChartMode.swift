@@ -11,11 +11,8 @@ import Foundation
 /// conclusion, not a cosmetic slip.
 ///
 /// **That is why every string the toggle changes lives here rather than in the
-/// view.** `Sources/Burnline` has no test target, so a subtitle written inline
-/// in a `body` is a rule nothing can hold upright; four of them scattered
-/// through a switch is four rules nothing can hold upright. Here they are one
-/// value with a test that says the two modes never describe themselves the
-/// same way.
+/// view.** Here they are one value, with a test that says the two modes never
+/// describe themselves the same way.
 ///
 /// `axisLabel` is the strongest of them: it is the single place either chart
 /// turns a number into a y-axis tick, which makes **"the unit is the tell"** a

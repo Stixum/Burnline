@@ -3,7 +3,7 @@ import Testing
 
 // The History window lists completed weeks under the chart, newest first, and
 // folds all but the most recent few behind a toggle. Which rows show is a rule,
-// and `Sources/Burnline` has no test target, so it lives in Core.
+// so it lives in Core.
 
 private typealias Disclosure = HistoryScoreboardDisclosure
 

@@ -247,10 +247,8 @@ private func markWithoutRegrant(usedPercent: Double = 51) -> RateLimitHighWater 
 
 // MARK: - Resolution: selection, then reconciliation, then reporting
 
-// 🔴 `UsageStore` is an executable target with no test target of its own, so a
-// composition written inline there is unverifiable — and the ORDER of these
-// three steps is the entire point of the feature. `resolve` is that composition,
-// lifted into `BurnlineCore` where the ordering can be pinned.
+// 🔴 The ORDER of these three steps is the entire point of the feature.
+// `resolve` is that composition, in `BurnlineCore` where it can be pinned.
 
 private func replay(_ percent: Double, at captured: TimeInterval,
                     provenAt: TimeInterval) -> RateLimitCapture {
@@ -389,7 +387,7 @@ private func replay(_ percent: Double, at captured: TimeInterval,
 }
 
 /// The convenience accessor both call sites use instead of reaching through two
-/// levels. `UsageStore` has no test target, so the spelling is pinned here.
+/// levels.
 @Test func theResolutionSurfacesTheOpenEpoch() {
     let mark = markWithRegrant(startedAt: 1_000, startPercent: 0, usedPercent: 7)
 
@@ -399,7 +397,7 @@ private func replay(_ percent: Double, at captured: TimeInterval,
 
 // MARK: - Reporting the resolution
 
-// 🔴 `BurnlineProbe` has no test target, so anything it works out for itself is
+// 🔴 `BurnlineProbe` has no tests, so anything it works out for itself is
 // unverifiable — and it is the tool this whole feature will be verified with
 // against real data. The facts a reader needs (what was loaded, what was
 // refused, which one won) are therefore decided HERE, by the same call the app

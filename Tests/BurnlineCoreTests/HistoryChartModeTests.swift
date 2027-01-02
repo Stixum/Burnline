@@ -4,8 +4,7 @@ import Foundation
 
 // The History window's chart area is a TOGGLE, and every rule that keeps a
 // reader from misreading one mode as the other lives in `HistoryChartMode` so
-// that these can watch it. `Sources/Burnline` has no test target: a subtitle
-// written inline in a view body is a rule nothing can hold upright.
+// that these can watch it.
 
 private let seriesStart = Date(timeIntervalSince1970: 1_786_024_800)
 private let seriesEnd = seriesStart.addingTimeInterval(7 * 86_400)

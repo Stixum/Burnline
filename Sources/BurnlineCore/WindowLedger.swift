@@ -40,7 +40,7 @@ public struct WindowLedger: Sendable {
     ///   a fraction: the high-water mark measured on this machine held
     ///   `resetsAt: 1787295600.181`.
     ///
-    /// 60s, matching `RateLimitHighWater.sameResetTolerance`, and it can never
+    /// 60s, matching `RateLimitHighWater.sameWindowTolerance`, and it can never
     /// merge two windows that are genuinely distinct: **weekly windows are seven
     /// days apart**, so anything within a minute is the same boundary described
     /// twice.
@@ -322,12 +322,6 @@ public struct WindowLedger: Sendable {
         }
     }
 
-    /// The observations that FOLLOW a material drop, oldest first — one per
-    /// re-grant seen in `entries`, which must be one window's own series as
-    /// `contained(_:from:to:)` returns it.
-    ///
-    /// The returned entry is the one AFTER the drop: the reading before it is
-    /// the last of the allowance that ended.
     /// The reading just before a written row's last re-grant: how far the
     /// allowance that ended had climbed (99% on the week of 2026-11-20).
     ///
@@ -348,6 +342,12 @@ public struct WindowLedger: Sendable {
         return entries[last - 1].percent
     }
 
+    /// The observations that FOLLOW a material drop, oldest first — one per
+    /// re-grant seen in `entries`, which must be one window's own series as
+    /// `contained(_:from:to:)` returns it.
+    ///
+    /// The returned entry is the one AFTER the drop: the reading before it is
+    /// the last of the allowance that ended.
     static func regrantObservations(in entries: [TrackingEntry]) -> [TrackingEntry] {
         regrantIndices(in: entries).map { entries[$0] }
     }

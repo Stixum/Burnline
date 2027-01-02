@@ -75,8 +75,8 @@ struct SettingsView: View {
         // History window so the app's two full windows are the same size.
         .frame(width: 776, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        // And on a screen too short for that, it scrolls. With Advanced open this
-        // is up to 907pt, and a 1440 × 900 laptop has about 800 above the Dock.
+        // And on a screen too short for that, it scrolls: a 1440 × 900
+        // laptop has about 800pt above the Dock.
         .fitsItsScreen(flashingOn: showingAdvanced)
         .onAppear {
             store.refreshClaudeExecutable()
@@ -129,33 +129,30 @@ struct SettingsView: View {
             if store.snapshot.isScheduleAutomatic {
                 HStack(alignment: .top, spacing: 6) {
                     Circle().fill(Theme.success).frame(width: 5, height: 5).padding(.top, 5)
-                    Text("Read automatically from Claude Code, resetting \(automaticResetDescription). The fields below are unused while this is live.")
+                    Text("Read automatically from Claude Code, resetting \(automaticResetDescription).")
                         .font(.system(size: 11)).foregroundStyle(Theme.success)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-
-            Picker("Day", selection: $store.settings.resetSchedule.weekday) {
-                ForEach(1...7, id: \.self) { Text(weekdayNames[$0 - 1]).tag($0) }
-            }
-            .frame(maxWidth: 220)
-            .disabled(store.snapshot.isScheduleAutomatic)
-
-            HStack(spacing: 10) {
-                Stepper(value: $store.settings.resetSchedule.hour, in: 0...23) {
-                    Text("Hour \(String(format: "%02d", store.settings.resetSchedule.hour))")
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
+            } else {
+                // Only while nothing has reported the reset: then these set it.
+                Picker("Day", selection: $store.settings.resetSchedule.weekday) {
+                    ForEach(1...7, id: \.self) { Text(weekdayNames[$0 - 1]).tag($0) }
                 }
-                Stepper(value: $store.settings.resetSchedule.minute, in: 0...59, step: 5) {
-                    Text("Minute \(String(format: "%02d", store.settings.resetSchedule.minute))")
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            .disabled(store.snapshot.isScheduleAutomatic)
+                .frame(maxWidth: 220)
 
-            if !store.snapshot.isScheduleAutomatic {
+                HStack(spacing: 10) {
+                    Stepper(value: $store.settings.resetSchedule.hour, in: 0...23) {
+                        Text("Hour \(String(format: "%02d", store.settings.resetSchedule.hour))")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    Stepper(value: $store.settings.resetSchedule.minute, in: 0...59, step: 5) {
+                        Text("Minute \(String(format: "%02d", store.settings.resetSchedule.minute))")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+
                 // Through `ResetSchedule.description()`, like every other
                 // reset string in the app: this one printed a 24-hour clock
                 // and a raw tzdata identifier while the popover row beside
@@ -331,19 +328,6 @@ struct SettingsView: View {
                     .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            // Static eligibility, not a balance: the credits sit in a Console
-            // organization Burnline cannot read. Absent for any tier
-            // `PlanCredit` doesn't recognise, so the window is unchanged then.
-            if let credit = store.snapshot.planCredit {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(credit.settingsLine)
-                        .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Link("Open Console billing ↗", destination: PlanCredit.consoleBillingURL)
-                        .font(.system(size: 11))
-                }
-            }
         }
     }
 
@@ -426,47 +410,24 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             // `unanimated`, or the window keeps its closed height and cuts this off.
             DisclosureGroup("Advanced", isExpanded: $showingAdvanced.unanimated) {
-                // Two columns again, for the same reason as the panel above and
-                // for one more: `weightRow` is label · Spacer · field, so across
-                // the full 740pt the fields drift most of the window away from
-                // the names they belong to.
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Weights").eyebrow().padding(.top, 6)
-                        Text("Only the ratios matter; calibration sets the scale.")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Calibration anchors").eyebrow().padding(.top, 6)
+                    if store.settings.calibrationAnchors.isEmpty {
+                        Text("None yet. Use Calibrate in the popover.")
                             .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-
-                        weightRow("Input", $store.settings.weights.input)
-                        weightRow("Cache write", $store.settings.weights.cacheWrite)
-                        weightRow("Cache read", $store.settings.weights.cacheRead)
-                        Text(store.settings.weights.cacheReadExplanation)
-                            .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        weightRow("Output", $store.settings.weights.output)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Divider().overlay(Theme.hairline)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Calibration anchors").eyebrow().padding(.top, 6)
-                        if store.settings.calibrationAnchors.isEmpty {
-                            Text("None yet. Use Calibrate in the popover.")
-                                .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-                        }
-                        ForEach(store.settings.calibrationAnchors) { anchor in
-                            HStack {
-                                Text("\(DisplayValue.whole(anchor.observedPercent))% · \(anchor.timestamp.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
-                                Spacer()
-                                Button("Remove") { store.removeAnchor(anchor) }
-                                    .buttonStyle(.plain).font(.system(size: 11))
-                                    .foregroundStyle(Theme.danger)
-                            }
+                    ForEach(store.settings.calibrationAnchors) { anchor in
+                        HStack {
+                            Text("\(DisplayValue.whole(anchor.observedPercent))% · \(anchor.timestamp.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            Button("Remove") { store.removeAnchor(anchor) }
+                                .buttonStyle(.plain).font(.system(size: 11))
+                                .foregroundStyle(Theme.danger)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
             }
         }
@@ -524,15 +485,6 @@ struct SettingsView: View {
 
     private var automaticResetDescription: String {
         store.snapshot.resetDescription(.full)
-    }
-
-    private func weightRow(_ label: String, _ value: Binding<Double>) -> some View {
-        HStack {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-            Spacer()
-            TextField("", value: value, format: .number)
-                .textFieldStyle(.roundedBorder).frame(width: 70).monospacedDigit()
-        }
     }
 
     /// Exceptions only: shown when notifications are on but macOS has them

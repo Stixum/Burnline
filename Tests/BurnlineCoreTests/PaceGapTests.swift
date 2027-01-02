@@ -68,6 +68,7 @@ private func built(used: Double, elapsed: Double, regrantAt: Double? = nil,
 
 private let rightOn = "→ Right on target"
 private let justOver = "→ Just over target"
+private let tooFast = "→ On target, but going too fast"
 
 /// The figures round to the same number and the row below is red.
 @Test func aHairOverTargetUnderARedForecastSaysJustOver() throws {
@@ -101,30 +102,33 @@ private let justOver = "→ Just over target"
 
 /// The forecast carries the rate so far to the reset, so it can be red while
 /// usage is under tonight's target, or under the target after a re-grant.
-/// "Just over" would be false.
+/// "Just over" would be false, and "Right on target" contradicts the row.
 @Test func underTargetNeverSaysOverEvenWithARedRow() throws {
     let endOfDay = built(used: 71.38, elapsed: 0.595)
     #expect(abs(endOfDay.activeTarget(.endOfDay) - 71.43) < 0.01)
     #expect(endOfDay.projectionDescription == "over limit · 120% by reset")
-    #expect(endOfDay.runningLine(.endOfDay) == rightOn)
+    #expect(endOfDay.runningLine(.endOfDay) == tooFast)
 
     let regranted = built(used: 58.95, elapsed: 0.59, regrantAt: 0.3)
     #expect(regranted.projectionIsWarning)
-    #expect(regranted.runningLine(.realTime) == rightOn)
+    #expect(regranted.runningLine(.realTime) == tooFast)
+    // Only that line. The headline stays.
+    #expect(try #require(regranted.paceGap(.realTime)).side == .on)
 }
 
-@Test func exactlyOnTargetUnderARedRowIsStillRightOnTarget() {
+@Test func exactlyOnTargetUnderARedRowSaysGoingTooFast() {
     let target = built(used: 1, elapsed: 0.59, regrantAt: 0.3).targetPercent
     let s = built(used: target, elapsed: 0.59, regrantAt: 0.3)
     #expect(s.estimatedPercent == s.targetPercent)
     #expect(s.projectionIsWarning)
-    #expect(s.runningLine(.realTime) == rightOn)
+    #expect(s.runningLine(.realTime) == tooFast)
 }
 
 /// Across the week, both targets, with and without a re-grant: the words
-/// change only when all three things are true.
-@Test func justOverIsSaidOnlyWhenItIsTrueAndTheRowIsRed() {
-    var said = 0
+/// change only for a gap that rounds to nothing above a red row, and say
+/// "over" only when usage is.
+@Test func theWordsChangeOnlyOnTargetAboveARedRow() {
+    var over = 0, fast = 0
     for step in 2..<99 {
         let elapsed = Double(step) / 100
         for regrantAt in [nil, 0.1, 0.4] as [Double?] where (regrantAt ?? 0) < elapsed {
@@ -133,14 +137,16 @@ private let justOver = "→ Just over target"
                 for offset in [-3, -0.6, -0.2, 0.2, 0.6, 3] {
                     let s = built(used: target + offset, elapsed: elapsed, regrantAt: regrantAt)
                     guard let gap = s.paceGap(mode), let used = s.estimatedPercent else { continue }
-                    let expected = gap.points == 0 && used > s.activeTarget(mode) && s.projectionIsWarning
-                    said += expected ? 1 : 0
-                    #expect(s.runningLine(mode) == (expected ? justOver : gap.runningLine))
+                    let changes = gap.points == 0 && s.projectionIsWarning
+                    let isOver = used > s.activeTarget(mode)
+                    over += changes && isOver ? 1 : 0
+                    fast += changes && !isOver ? 1 : 0
+                    #expect(s.runningLine(mode) == (!changes ? gap.runningLine : isOver ? justOver : tooFast))
                 }
             }
         }
     }
-    #expect(said > 100)
+    #expect(over > 100 && fast > 50, "over \(over), fast \(fast)")
 }
 
 @Test func thePopoverShowsTheSnapshotsLine() throws {
@@ -358,16 +364,6 @@ private func resolved(weekly: (percent: Double, seen: Double, proven: Double?),
     let r = CaptureSelection.resolve([], against: mark, now: now)
     #expect(r.trustedProvenAt == now - 60)
     #expect(r.fiveHourReadAt == now - 7_300)
-}
-
-/// The app target's rebuild has no test of its own, so its call is read.
-@Test func theAppAndTheProbePassTheFiveHourDate() throws {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    for file in ["Sources/Burnline/UsageStore.swift", "Sources/BurnlineProbe/main.swift"] {
-        let code = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
-        #expect(code.contains("fiveHourReadAt: resolution.fiveHourReadAt,"), "\(file)")
-    }
 }
 
 // MARK: - Model names

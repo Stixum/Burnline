@@ -36,7 +36,7 @@ private let labelWindowEnd = labelWindowStart.addingTimeInterval(7 * 86_400)
 }
 
 @Test func unitsSurviveAnOverflowedWeight() {
-    // Weights come from a Settings text field and multiply token counts, so the
+    // Weights come from `settings.json` and multiply token counts, so the
     // product can reach infinity with no attacker involved — the case
     // `DisplayValue` exists for. `String(format:)` would print `inf`.
     #expect(HistoryLabels.units(.infinity) == "—")

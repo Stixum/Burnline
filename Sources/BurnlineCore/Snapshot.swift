@@ -89,8 +89,7 @@ public struct Snapshot: Equatable, Sendable {
         ///
         /// Assembled here, like `FiveHourStatus.rowValue` and
         /// `RejectedReading.rowValue`, because no view body in this codebase
-        /// formats — and because `Sources/Burnline` has no test target, so a
-        /// string built there is a string nothing can check.
+        /// formats, and tests can check it here.
         ///
         /// 🔴 `opened at N%` is `startPercent`: where the figure stood when the
         /// NEW limit was granted, not the figure it replaced. That is the only

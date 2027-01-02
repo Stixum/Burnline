@@ -21,9 +21,8 @@ import Foundation
 /// is the entire fix: `rampIndex` is a week's recency, and a caller that drops
 /// an empty series cannot renumber the ones that remain.
 ///
-/// Pure, and in `BurnlineCore` rather than beside the loader, because
-/// `Sources/Burnline` has no test target — a rule that lives there is a rule
-/// nothing can hold upright.
+/// Pure, and in `BurnlineCore` rather than beside the loader, so tests can
+/// hold the rule.
 public enum HistoryOverlay {
 
     /// The label the live window's series carries.

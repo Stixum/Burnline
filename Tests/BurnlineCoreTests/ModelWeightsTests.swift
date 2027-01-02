@@ -100,18 +100,6 @@ func anEditedCacheReadAppliesToEveryModelAsTyped(model: String, typed: Double) {
     #expect(weights.cacheReadExplanation == own)
 }
 
-/// A text pin: the app target has no tests, so this only proves the line is
-/// under the field it explains.
-@Test func settingsShowsTheCacheReadLineUnderItsField() throws {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let view = try String(contentsOf: root.appendingPathComponent("Sources/Burnline/SettingsView.swift"),
-                          encoding: .utf8)
-        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    #expect(view.contains(#"weightRow("Cache read", $store.settings.weights.cacheRead) "#
-                          + "Text(store.settings.weights.cacheReadExplanation)"))
-}
-
 // MARK: - Saved settings
 
 private func loadedWeights(multipliers: String, cacheRead: String = "0.1") throws -> Weights {

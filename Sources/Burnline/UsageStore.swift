@@ -75,16 +75,15 @@ final class UsageStore {
             return storedSettings
         }
         set {
-            // Single choke point for validation, so a hand-edited settings.json
-            // is covered as well as the Settings text fields.
+            // Single choke point for validation.
             var sanitized = newValue
             sanitized.weights = newValue.weights.sanitized()
             sanitized.notifications = newValue.notifications.sanitized()
             withMutation(keyPath: \.settings) { storedSettings = sanitized }
             try? settingsStore.save(sanitized)
             // Coalesced, not awaited: a SwiftUI binding writes here on every
-            // keystroke in a weights field, and a rebuild gathers captures off
-            // the main actor. One in flight at a time; the apply step reads
+            // step of a held stepper, and a rebuild gathers captures off the
+            // main actor. One in flight at a time; the apply step reads
             // `storedSettings` when it lands, so the latest edit always wins.
             scheduleRebuild()
         }
@@ -448,12 +447,7 @@ final class UsageStore {
         // goes with it: the cache is a few hundred KB and encoding it has no
         // business on the UI thread.
         let updated = await Task.detached(priority: .utility) {
-            guard let scanned = try? scanner.scan(cache: current, now: now) else { return current }
-            // Only when something actually moved. The timer fires every 60s
-            // whether or not Claude Code ran, and an idle machine would otherwise
-            // rewrite the whole cache overnight for no change at all.
-            if scanned != current { try? store.save(scanned) }
-            return scanned
+            store.scan(from: current, with: scanner, now: now)
         }.value
 
         cache = updated
@@ -484,35 +478,21 @@ final class UsageStore {
         // Last, and only when the anchor has actually gone stale. Nothing else
         // on this Mac will move it: an idle session republishes its cached
         // reading forever, and a desktop session never publishes at all.
-        // Adaptive: the tighter the pressure on any limit, the more often the
-        // anchor is worth 3.5 CPU-seconds and a ~27s process.
-        let interval = PollDecision.interval(
-            weeklyPercent: snapshot.estimatedPercent,
-            fiveHourPercent: snapshot.fiveHour?.usedPercent,
-            scopedWeeklyPercent: snapshot.highestScopedPercent,
-            projectedPercent: snapshot.projectedPercent,
-            ceiling: storedSettings.usageRefreshInterval)
-
-        if PollDecision.shouldPoll(enabled: storedSettings.refreshesUsageAutomatically,
-                                   anchorAge: pollAnchor.map { Date().timeIntervalSince1970 - $0 },
-                                   lastPollAt: lastPollAt,
-                                   consecutiveFailures: consecutivePollFailures,
-                                   interval: interval,
-                                   now: Date()) {
+        // `PollDecision.next` says whether, and why not.
+        switch PollDecision.next(settings: storedSettings, snapshot: snapshot, pollAnchor: pollAnchor,
+                                 lastPollAt: lastPollAt, consecutiveFailures: consecutivePollFailures,
+                                 lastProbeAt: lastAuthProbeAt, isBlocked: authBlock != nil,
+                                 now: Date()) {
+        case .poll:
             lastPollAt = Date()
             await runPollGatheringAuthEvidence()
             // The poll refreshed ~/.claude.json, not our own files.
             await rebuild()
-        } else if AuthProbeDecision.shouldProbe(anchorAge: snapshot.liveAge,
-                                                lastProbeAt: lastAuthProbeAt,
-                                                isBlocked: authBlock != nil,
-                                                now: Date()) {
-            // ⚠️ Not an `else` for tidiness. `refreshesUsageAutomatically`
-            // defaults to **false**, so for most users no poll ever runs — and
-            // without this branch a blocked machine would never learn why its
-            // figure froze, nor ever discover that it had been fixed.
+        case .probe:
             await probeAuthorization()
             await rebuild()
+        case .nothing:
+            break
         }
     }
 
@@ -807,87 +787,28 @@ final class UsageStore {
         apply(loaded)
     }
 
-    /// The pure half of a rebuild: reconcile against the high-water mark, build
-    /// the snapshot, evaluate notifications, feed the archive's observation.
-    ///
-    /// Reconcile before trusting. Every open Claude Code session writes the
-    /// shared file on its own timer, and an idle one keeps publishing the stale
-    /// rate_limits snapshot it started with — so the last writer is routinely
-    /// not the freshest.
+    /// Takes one rebuild's answers and passes them on: the screen, the mark on
+    /// disk, notifications, and the archive. Every decision is in
+    /// `Rebuild.resolve`, in Core, where it is tested.
     private func apply(_ loaded: CaptureLoader.Loaded) {
-        statuslineReport = StatuslineReport(lastWrote: loaded.statuslineLastWrote, now: Date())
-        let utilization = loaded.utilization
-        let dated = loaded.candidates
-        // Select, then reconcile, then report — one pure step, in
-        // `CaptureSelection.resolve`, because the ORDER of those three is
-        // load-bearing and this target has no tests. Selection is what refuses a
-        // reading that cannot postdate an open allowance re-grant; doing it
-        // after reconciliation leaves the mark already corrupted, and computing
-        // the rejection from the selected capture silences the row that explains
-        // the disagreement. Both are pinned in `CaptureSelectionTests`.
-        //
-        // `resolution.rejected` is kept so the popover can say the file was
-        // overridden. Silently disagreeing with the user's own terminal status
-        // line reads as a broken app rather than as the protection it is.
-        // 🔴 Read off the CANDIDATES, never off
-        // `resolution.trusted`, which `reconcile` rebuilds without `provenAt`.
-        // The obvious version compiles and never clears a block. Pinned by
-        // `theTrustedCaptureDoesNotCarryProofWhichIsWhyCandidatesAreRead`.
-        // Through the resolution all the same: it has dropped any proof dated
-        // ahead of the clock, which would clear a real block every rebuild.
         let now = Date()
-        let resolution = CaptureSelection.resolve(dated, against: highWater,
-                                                  now: now.timeIntervalSince1970)
-        if let proof = AuthEvidence.fromCaptures(resolution.candidates.map(\.capture)) {
-            authBlock = AuthReducer.reduce(authBlock, proof, now: now)
+        statuslineReport = StatuslineReport(lastWrote: loaded.statuslineLastWrote, now: now)
+        let built = Rebuild.resolve(candidates: loaded.candidates, utilization: loaded.utilization,
+                                    highWater: highWater, cache: cache, settings: storedSettings,
+                                    authBlock: authBlock, isScanning: isScanning, now: now)
+        if built.authBlock != authBlock { authBlock = built.authBlock }
+        pollAnchor = built.pollAnchor
+        if built.resolution.highWater != highWater {
+            highWater = built.resolution.highWater
+            try? highWaterStore.save(highWater)
         }
+        snapshot = built.snapshot
 
-        let capture = resolution.trusted
-        pollAnchor = resolution.lastProvenAt(now: now.timeIntervalSince1970)
-        if resolution.highWater != highWater {
-            highWater = resolution.highWater
-            try? highWaterStore.save(resolution.highWater)
-        }
-
-        // The allowance epoch the mark is in, carried onto the snapshot so every
-        // reader gets one answer rather than each recomputing it. Read off the
-        // resolution, not the property assigned above, so this cannot silently
-        // depend on that assignment having happened. `SnapshotBuilder` drops it
-        // if it belongs to a window that has since reset.
-        snapshot = SnapshotBuilder.build(cache: cache, settings: storedSettings,
-                                         rateLimit: capture,
-                                         now: Date(), isScanning: isScanning,
-                                         rejected: resolution.rejected,
-                                         scopedLimits: utilization?.scopedLimits ?? [],
-                                         regrant: resolution.regrant,
-                                         authBlock: authBlock,
-                                         extraUsage: utilization?.extraUsage,
-                                         planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
-                                         reportedWindowStart: utilization?.weeklyWindowStart,
-                                         trustedProvenAt: resolution.trustedProvenAt,
-                                         fiveHourReadAt: resolution.fiveHourReadAt,
-                                         surfaceBreakdown: utilization?.surfaceBreakdown)
-
-        // Before the observation feed's guards: the evaluation must run on
-        // every rebuild, and the block below returns early.
+        // First: it must run on every rebuild, and the rest returns early.
         evaluateNotifications()
 
-        // The archive's observation feed. Gated on `capturedPercent` rather than
-        // on the capture existing: that is non-nil only when the reading is
-        // Anthropic's own figure for the window now on screen, so an
-        // extrapolated percentage — or one belonging to a window that has
-        // already reset — can never reach a file that cannot be recomputed.
-        //
-        // `capture` is the high-water-reconciled reading the snapshot was built
-        // from, so both halves of the entry come from the same capture.
-        guard snapshot.capturedPercent != nil, let capture else {
-            currentObservation = nil
-            return
-        }
-        let entry = TrackingEntry(percent: capture.sevenDay.usedPercent,
-                                  at: capture.capturedDate,
-                                  resetsAt: capture.sevenDay.resetsDate)
-        currentObservation = entry
+        currentObservation = built.observation
+        guard let entry = built.observation else { return }
 
         // Fire and forget. `apply` is @MainActor and runs every 10 seconds
         // plus on every settings mutation — it may never wait on the actor, and
@@ -925,10 +846,7 @@ final class UsageStore {
             return
         }
         let (emissions, updated) = NotificationDecision.evaluate(
-            snapshot: snapshot,
-            settings: storedSettings.notifications,
-            targetMode: storedSettings.targetMode,
-            marks: notificationMarks)
+            snapshot: snapshot, settings: storedSettings, marks: notificationMarks)
         if updated != notificationMarks {
             notificationMarks = updated
             // Fire and forget: rebuild() may never write a file itself. Saves

@@ -32,6 +32,10 @@ private let relaxedInputs = (weekly: 20.0, fiveHour: 10.0, projected: 60.0)
     for interval in [byWeekly, byFiveHour, byProjection] {
         #expect(interval == PollDecision.elevated)
     }
+    // The figure itself: 45 minutes here went unnoticed in review.
+    #expect(PollDecision.elevated == 20 * 60)
+    #expect(PollDecision.critical == 10 * 60)
+    #expect(PollDecision.normal == 45 * 60)
 }
 
 /// The five-hour window is the one that bites soonest and is never extrapolated
