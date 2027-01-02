@@ -9,8 +9,8 @@ import Foundation
 /// is never on that PATH. Hence the explicit fallbacks.
 ///
 /// Lives in `BurnlineCore` rather than beside the poller so the **not-found**
-/// branch is testable: the app target has no test target, and that branch is
-/// both the one that will rot and the one whose failure is invisible.
+/// branch is easy to test: it is both the one that will rot and the one whose
+/// failure is invisible.
 public enum ClaudeExecutable {
 
     /// Locations checked after `PATH`, in order.

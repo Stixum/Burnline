@@ -2,7 +2,7 @@ import Testing
 import Foundation
 @testable import BurnlineCore
 
-// The popover row, resolved in Core because `Sources/Burnline` has no tests.
+// The popover row, resolved in Core.
 // Ages are relative to `now`, never literal instants: a literal date plus any
 // age rule is a test that fails by itself later.
 

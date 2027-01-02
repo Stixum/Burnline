@@ -175,8 +175,8 @@ public enum CaptureSelection {
         ///
         /// 🔴 Named for its ROLE, not its type. `onDisk` is a
         /// `RateLimitCapture?` too, so `build(rateLimit: resolution.onDisk)`
-        /// compiles and quietly shows the reading this unit just refused —
-        /// and `UsageStore` has no test target to catch it.
+        /// compiles and quietly shows the reading this unit just refused.
+        /// `Rebuild` is the one caller that passes a reading on, and is tested.
         public let trusted: RateLimitCapture?
         /// The mark to persist.
         public let highWater: RateLimitHighWater
@@ -186,7 +186,7 @@ public enum CaptureSelection {
         /// Every candidate that was considered, in the order supplied and
         /// index-parallel to it — including the ones that were refused.
         ///
-        /// Exists for `BurnlineProbe`, which has no test target and so must not
+        /// Exists for `BurnlineProbe`, which has no tests and so must not
         /// contain rules: showing *what was refused and why it lost* is the
         /// whole job of the diagnostic, and every fact it needs to do that is
         /// decided here, once, by the same call the app makes.
@@ -252,10 +252,8 @@ public enum CaptureSelection {
 
     /// Select, then reconcile, then report — in that order, once.
     ///
-    /// 🔴 **The order is the feature, and it is written here rather than at the
-    /// call site because `UsageStore` lives in an executable target with no
-    /// tests of its own.** Composed inline there, both of the following would
-    /// pass the entire suite:
+    /// 🔴 **The order is the feature, and it is written here, where tests pin
+    /// it, rather than at the call site.** Two ways to get it wrong:
     ///
     /// - *Filtering after reconciliation.* `reconcile` is handed the unfiltered
     ///   freshest, an ineligible replay reaches `best()`, and both bypasses

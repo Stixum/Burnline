@@ -3,8 +3,8 @@ import Foundation
 
 // ⚠️ Source-text pins, the first in this repo, and deliberately few.
 //
-// `Sources/Burnline` has no test target, so the repo's rule is to move every
-// decision into Core, and the History reload's decisions are there
+// The repo's rule is to move every decision into Core, and the History
+// reload's decisions are there
 // (`HistoryReload`, `HistoryFreshness`, `HistoryWriter.revision`). What cannot
 // move is the wiring: the window keying `.task(id:)` on the store's archive
 // key, the store building that key with the revision, and the store publishing

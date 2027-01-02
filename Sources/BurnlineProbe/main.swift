@@ -76,17 +76,14 @@ let loaded = sessionCaptures.map {
     + [utilization?.asCapture()].compactMap { $0 }.map {
         Loaded(kind: .utilization, label: "utilization", raw: $0)
     }
-// ⚠️ Resolution goes through `CaptureSelection.resolve`, exactly as the app
-// does. Wiring only `UsageStore` once left the probe disagreeing with the app in
-// precisely the case the per-session files existed for; the same trap applies to
-// the allowance-epoch filter, which changes which capture wins.
-//
-// `CaptureDirectory.freshest` is `internal` to `BurnlineCore` so that this file
-// CANNOT rank the candidates for itself. That reminder is a compile error now
-// rather than a comment someone has to read.
+// The app's own rebuild, so the probe cannot disagree with the menu bar. Two
+// inputs differ on purpose: a CLI run has finished scanning by now, and it has
+// no sign-in check to carry over. The mark is not saved.
 let storedMark = HighWaterStore().load()
-let resolution = CaptureSelection.resolve(loaded.map { date($0.raw) }, against: storedMark,
-                                          now: now.timeIntervalSince1970)
+let rebuilt = Rebuild.resolve(candidates: loaded.map { date($0.raw) }, utilization: utilization,
+                              highWater: storedMark, cache: cache, settings: settings,
+                              authBlock: nil, isScanning: false, now: now)
+let resolution = rebuilt.resolution
 let onDisk = resolution.onDisk
 // 🔴 Correlation back to the file is by POSITION: `resolution.candidates` is
 // index-parallel to what was handed in. This used to match on `sessionId`, and
@@ -147,28 +144,7 @@ if let onDiskSource {
         datingNote = "not believed: its own date was ahead of this Mac's clock"
     }
 }
-// 🔴 EVERY argument `UsageStore.rebuild` passes, passed here too — including
-// `scopedLimits`, which nothing in this file reads back off the snapshot.
-//
-// The rule is not "the probe computes the same numbers", it is that the probe
-// must never DISAGREE with the app; a snapshot that is merely equivalent is how
-// the next field gets threaded into one call site and not the other, silently,
-// because nothing compares them. Two arguments differ on purpose and only two:
-// `isScanning` is false because a CLI run has already finished scanning by the
-// time it builds, and `now` is the single instant this run was pinned to — the
-// same one the scan and the window used — where the app re-reads the clock on a
-// 10s timer.
-let snapshot = SnapshotBuilder.build(cache: cache, settings: settings,
-                                     rateLimit: capture, now: now, isScanning: false,
-                                     rejected: resolution.rejected,
-                                     scopedLimits: utilization?.scopedLimits ?? [],
-                                     regrant: resolution.regrant,
-                                     extraUsage: utilization?.extraUsage,
-                                     planCredit: PlanCredit(rateLimitTier: utilization?.rateLimitTier),
-                                     reportedWindowStart: utilization?.weeklyWindowStart,
-                                     trustedProvenAt: resolution.trustedProvenAt,
-                                     fiveHourReadAt: resolution.fiveHourReadAt,
-                                     surfaceBreakdown: utilization?.surfaceBreakdown)
+let snapshot = rebuilt.snapshot
 
 // The per-model weekly limit, read off the SNAPSHOT rather than off the
 // `cachedUsageUtilization` block it came from. It is the row the popover
@@ -182,7 +158,6 @@ let scopedNote = snapshot.scopedWeekly.map {
 // Off the SNAPSHOT, for the reason `scopedNote` gives: the probe prints what the
 // app is handed, never what the source holds. Figures only, never JSON.
 let extraUsageNote = snapshot.extraUsage.map { "\($0.value)   (\($0.style))" } ?? "none"
-let planCreditNote = snapshot.planCredit?.settingsLine ?? "none"
 // Off the SNAPSHOT too: nil when fewer than two apps hold 1% or more, or when
 // the split describes another window.
 let byAppNote = snapshot.surfaceShares?.value
@@ -309,7 +284,6 @@ Burnline probe
   capture          \(captureNote)
   read from        \(sourcesNote)\(scopedNote)
   extra usage      \(extraUsageNote)
-  plan credit      \(planCreditNote)
   by app           \(byAppNote)
   dated by         \(datingNote)
   high water       \(highWaterNote)
@@ -409,9 +383,10 @@ print("\nthreshold notifications")
 print("  enabled          \(noteSettings.enabled ? "on" : "off")")
 if noteSettings.enabled {
     print("  note             app also gates on notification permission (not readable here)")
+    var evaluated = settings
+    evaluated.notifications = noteSettings
     let (emissions, _) = NotificationDecision.evaluate(
-        snapshot: snapshot, settings: noteSettings,
-        targetMode: settings.targetMode, marks: marks)
+        snapshot: snapshot, settings: evaluated, marks: marks)
     let firing = Set(emissions.map(\.signal))
     // "mark held" only when the mark genuinely suppresses this window at this
     // threshold — a stale mark from an old window, or one minted at a since-

@@ -5,9 +5,8 @@ import Foundation
 /// 🔴 **Why this is in Core.** The window shipped reading the archive once and
 /// never again while it stayed open (2026-11-26: a curve ending at 41% a day
 /// after the archive held 74%). The fix is three small decisions, and while
-/// they lived in `Sources/Burnline`, which has no test target, a mutation that
-/// put the bug straight back left every test green. Each decision is here, and
-/// the app only calls it.
+/// they lived in the app target, a mutation that put the bug straight back left
+/// every test green. Each decision is here, and the app only calls it.
 public enum HistoryReload {
 
     /// Everything outside the window's own pickers that a read depends on.

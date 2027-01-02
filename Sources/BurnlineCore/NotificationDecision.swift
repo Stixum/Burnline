@@ -33,11 +33,21 @@ public enum NotificationDecision {
         }
     }
 
+    /// The app's way in. It takes all the settings, so the alert is always
+    /// measured against the "Compare against" choice the popover shows.
     public static func evaluate(snapshot: Snapshot,
-                                settings: NotificationSettings,
-                                targetMode: TargetMode,
-                                marks: NotificationMarks,
-                                timeZone: TimeZone = .current)
+                                settings: BurnlineSettings,
+                                marks: NotificationMarks)
+    -> (emissions: [Emission], marks: NotificationMarks) {
+        evaluate(snapshot: snapshot, settings: settings.notifications,
+                 targetMode: settings.targetMode, marks: marks)
+    }
+
+    static func evaluate(snapshot: Snapshot,
+                         settings: NotificationSettings,
+                         targetMode: TargetMode,
+                         marks: NotificationMarks,
+                         timeZone: TimeZone = .current)
     -> (emissions: [Emission], marks: NotificationMarks) {
         guard settings.enabled else { return ([], marks) }
 

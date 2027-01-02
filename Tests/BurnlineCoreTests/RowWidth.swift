@@ -1,7 +1,7 @@
 import AppKit
 
-/// The popover's row geometry, mirrored from `PopoverView` because
-/// `Sources/Burnline` has no test target. Both budgets are derived the same
+/// The popover's row geometry, mirrored from `PopoverView`, which these tests
+/// cannot import. Both budgets are derived the same
 /// way: the 300pt panel (`Theme.popoverWidth`), minus 14pt padding each side,
 /// minus every fixed element and every stack gap in the row, minus the
 /// `Spacer`'s 8pt system-default minimum. What is left is the room the label

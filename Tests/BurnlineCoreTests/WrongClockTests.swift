@@ -446,14 +446,11 @@ func sessionsOfOneFastSourceKeepTheirOrder(olderLead: TimeInterval) {
 
 // MARK: - The app's wiring (source text: a tripwire, not proof)
 
-@Test func theAppReadsProofsAndHealsInTheOrderTheRulesNeed() throws {
+@Test func theLaunchHealsInTheOrderTheRulesNeed() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
     let store = try String(contentsOf: root.appendingPathComponent("Sources/Burnline/UsageStore.swift"),
                            encoding: .utf8).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    // A sign-in proof comes from the settled candidates, never the raw ones.
-    #expect(store.contains("AuthEvidence.fromCaptures(resolution.candidates.map(\\.capture))"))
-    #expect(!store.contains("AuthEvidence.fromCaptures(dated)"))
     // Whether to heal is asked before the gap fill, its range after.
     let asked = try #require(store.range(of: "let needsHeal = await writer.rangeToHeal(since: healableSince) != nil"))
     let filled = try #require(store.range(of: "try fill.cells(inBuckets: range)"))

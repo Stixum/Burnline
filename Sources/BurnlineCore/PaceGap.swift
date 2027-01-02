@@ -56,19 +56,18 @@ extension Snapshot {
     }
 
     /// The line under the popover's figure. "Right on target" above a red
-    /// "over limit" row reads as a contradiction, so a gap that only rounds to
-    /// nothing says "Just over target" while that row is red.
+    /// "over limit" row reads as a contradiction, so while that row is red a
+    /// gap that rounds to nothing says "Just over target", or "On target, but
+    /// going too fast".
     ///
-    /// 🔴 The exact figures are compared as well, because a red row does not
-    /// mean over THIS target. The forecast carries the rate so far to the
-    /// reset. An end-of-day target is ahead of now, and a re-grant shortens
-    /// the span the rate is measured over, so the row can be red with usage at
-    /// or under the target on screen. "Just over" would be false there.
+    /// 🔴 The exact figures decide which, because a red row does not mean over
+    /// THIS target. The forecast carries the rate so far to the reset. An
+    /// end-of-day target is ahead of now, and a re-grant shortens the span the
+    /// rate is measured over, so the row can be red with usage at or under the
+    /// target on screen. "Just over" would be false there.
     public func runningLine(_ mode: TargetMode) -> String? {
         guard let used = estimatedPercent, let gap = paceGap(mode) else { return nil }
-        if gap.side == .on, projectionIsWarning, used > activeTarget(mode) {
-            return "→ Just over target"
-        }
-        return gap.runningLine
+        guard gap.side == .on, projectionIsWarning else { return gap.runningLine }
+        return used > activeTarget(mode) ? "→ Just over target" : "→ On target, but going too fast"
     }
 }

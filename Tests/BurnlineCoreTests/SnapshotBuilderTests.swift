@@ -348,9 +348,8 @@ private let afterTheCapture = capturedBucketStart.addingTimeInterval(950)
 
 // MARK: - The "Limits re-granted" row
 
-// `Sources/Burnline` has no test target, so every string it renders is
-// assembled in this module or it is assembled where nothing can check it. The
-// row reads `Limits re-granted   Mon 2:14 PM, was 0%`.
+// The strings the popover renders are assembled in Core, where they can be
+// checked. The row reads `Limits re-granted   Mon 2:14 PM, was 0%`.
 
 /// Mon 2026-08-10 14:14 UTC. A fixed instant and an explicit zone, because
 /// `rowValue` itself renders on `.current` and a test that used it would only be

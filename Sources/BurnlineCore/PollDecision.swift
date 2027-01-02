@@ -119,4 +119,43 @@ public enum PollDecision {
         guard let anchorAge else { return true }
         return anchorAge > interval
     }
+
+    /// What one scan may start in Claude Code.
+    public enum Step: Equatable, Sendable { case poll, probe, nothing }
+
+    /// The whole decision, after every scan.
+    ///
+    /// 🔴 With the refresh switched off this never answers `.poll`, whatever
+    /// the anchor's age: that would use someone's allowance without being asked.
+    ///
+    /// The sign-in check is the other branch, not an afterthought. The switch
+    /// is off by default, so for most people no poll ever runs, and without it
+    /// a blocked machine would never learn why its figure froze, or that it had
+    /// been fixed.
+    public static func next(settings: BurnlineSettings,
+                            snapshot: Snapshot,
+                            pollAnchor: TimeInterval?,
+                            lastPollAt: Date?,
+                            consecutiveFailures: Int,
+                            lastProbeAt: Date?,
+                            isBlocked: Bool,
+                            now: Date) -> Step {
+        let interval = interval(weeklyPercent: snapshot.estimatedPercent,
+                                fiveHourPercent: snapshot.fiveHour?.usedPercent,
+                                scopedWeeklyPercent: snapshot.highestScopedPercent,
+                                projectedPercent: snapshot.projectedPercent,
+                                ceiling: settings.usageRefreshInterval)
+        if shouldPoll(enabled: settings.refreshesUsageAutomatically,
+                      anchorAge: pollAnchor.map { now.timeIntervalSince1970 - $0 },
+                      lastPollAt: lastPollAt,
+                      consecutiveFailures: consecutiveFailures,
+                      interval: interval,
+                      now: now) {
+            return .poll
+        }
+        return AuthProbeDecision.shouldProbe(anchorAge: snapshot.liveAge,
+                                             lastProbeAt: lastProbeAt,
+                                             isBlocked: isBlocked,
+                                             now: now) ? .probe : .nothing
+    }
 }

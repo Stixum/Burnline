@@ -7,8 +7,7 @@ import Foundation
 // their allowance end in the same corner of the plot. Hung independently and
 // fitted to the plot, the two labels landed on each other: on 2026-10-18,
 // "Oct 2 – Oct 9" ending at 100% and "Oct 9 – Oct 16" ending at 92% rendered
-// as `Oct12–Oct16`. `Sources/Burnline` has no test target, so the placement is
-// a Core rule and these watch it.
+// as `Oct12–Oct16`. The placement is a Core rule, and these watch it.
 
 /// The Percent chart's plot area as measured on the 1.6.1 window: 100% at the
 /// top edge, 0% at the bottom, 168pt apart.

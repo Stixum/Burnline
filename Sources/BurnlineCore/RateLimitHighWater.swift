@@ -350,16 +350,6 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
         return (resolved, RateLimitHighWater(sevenDay: sevenMark, fiveHour: fiveMark))
     }
 
-    /// Equal counts as fresh: re-reporting the same percentage is a new
-    /// confirmation of it, so the age moves even though the value doesn't — but
-    /// only ever *forwards*. Timestamps stopped being monotonic once a
-    /// republished payload started being dated by its own expired five-hour
-    /// window (see `RateLimitCapture.correctedForRepublishing`), so a replay of
-    /// a value already confirmed more recently must not pull the age backwards.
-    ///
-    /// A strictly *higher* reading keeps its own date even when that date is
-    /// older, because it is new information and the figure is only as fresh as
-    /// the moment it was actually learned.
     /// Two sources describe the same window to different precision: the
     /// statusline reports whole epoch seconds (`1786690800`), while
     /// `cachedUsageUtilization` reports `2026-08-14T06:59:59.424563+00:00` — the
@@ -403,6 +393,17 @@ public struct RateLimitHighWater: Equatable, Sendable, Codable {
         return max(existing, incoming)
     }
 
+    /// Equal counts as fresh: re-reporting the same percentage is a new
+    /// confirmation of it, so the age moves even though the value doesn't — but
+    /// only ever *forwards*. Timestamps stopped being monotonic once a
+    /// republished payload started being dated by its own expired five-hour
+    /// window (see `RateLimitCapture.correctedForRepublishing`), so a replay of
+    /// a value already confirmed more recently must not pull the age backwards.
+    ///
+    /// A strictly *higher* reading keeps its own date even when that date is
+    /// older, because it is new information and the figure is only as fresh as
+    /// the moment it was actually learned.
+    ///
     /// - Parameter opensEpochs: whether a material drop here may open a
     ///   `Regrant`. False for the five-hour reading: no five-hour figure is
     ///   ever extrapolated, so there is nothing for an epoch to re-base, and a

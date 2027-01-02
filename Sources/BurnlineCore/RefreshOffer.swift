@@ -101,9 +101,8 @@ public enum RefreshOffer: Equatable, Sendable {
                 isAuthBlocked: snapshot.isAuthBlocked)
     }
 
-    // The words. Here rather than in the view, like `AuthBlockCopy`: the
-    // `Burnline` target has no tests, so a string assembled there is a string
-    // nothing can check.
+    // The words. Here rather than in the view, like `AuthBlockCopy`, so tests
+    // can check them.
 
     /// The setting's own verb, as a question. The age is not repeated here: in
     /// the stale state the amber line directly above and the footer both carry

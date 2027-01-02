@@ -337,8 +337,7 @@ struct PopoverView: View {
     /// rejection row can sit directly beneath it. Symbol + word + colour, never
     /// colour alone.
     ///
-    /// Both strings are `Snapshot.Regrant`'s; this target has no tests, so
-    /// nothing is assembled here. ⚠️ The label was `Limits re-granted` and the
+    /// Both strings are `Snapshot.Regrant`'s, where they are tested. ⚠️ The label was `Limits re-granted` and the
     /// value truncated to `Fri 3:06 PM, opened at…` on the real 2026-09-04
     /// re-grant. `RegrantRowTests` now measures label plus widest value against
     /// this row's geometry — keep the two in step if the layout here changes.

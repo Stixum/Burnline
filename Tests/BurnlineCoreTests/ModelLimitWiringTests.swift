@@ -2,9 +2,9 @@ import Testing
 import Foundation
 
 // Source-text pins for the per-model limit's app wiring, in the style of
-// `HistoryReloadWiringTests`: `Sources/Burnline` has no test target, the
-// decisions are in Core (`ScopedLimit.rowStyle`, `PollDecision.interval`,
-// `NotificationDecision`), and these only check that the app calls them.
+// `HistoryReloadWiringTests`: the decisions are in Core (`ScopedLimit.rowStyle`,
+// `PollDecision.next`, `NotificationDecision`), and this only checks that the
+// popover draws them.
 // Whitespace is collapsed before matching, so they pin call sites, not
 // formatting.
 
@@ -16,11 +16,6 @@ private func appFile(_ name: String) throws -> String {
     let text = try String(contentsOf: root.appendingPathComponent("Sources/Burnline/\(name)"),
                           encoding: .utf8)
     return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-}
-
-@Test func theRefreshBandsOnTheModelLimitToo() throws {
-    let store = try appFile("UsageStore.swift")
-    #expect(store.contains("scopedWeeklyPercent: snapshot.highestScopedPercent,"))
 }
 
 @Test func thePopoverDrawsTheModelLimitByItsGrade() throws {

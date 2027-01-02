@@ -60,9 +60,8 @@ public extension AuthEvidence {
 
 /// Folds evidence into the standing `AuthBlock`.
 ///
-/// Pure, because `UsageStore` has no test target and this is where the subtle
-/// rules live — the same reason `PollDecision`, `NotificationDecision` and
-/// `CaptureSelection` exist.
+/// Pure, because this is where the subtle rules live: the same reason
+/// `PollDecision`, `NotificationDecision` and `CaptureSelection` exist.
 public enum AuthReducer {
 
     public static func reduce(_ block: AuthBlock?,

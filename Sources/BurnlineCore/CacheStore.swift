@@ -20,4 +20,13 @@ public struct CacheStore: Sendable {
     public func save(_ cache: ScanCache) throws {
         try JSONEncoder().encode(cache).write(to: url, options: .atomic)
     }
+
+    /// One scan on top of `current`, saved only when something moved: the timer
+    /// fires every minute whether or not Claude Code ran. A scan that fails
+    /// keeps what was there.
+    public func scan(from current: ScanCache, with scanner: TranscriptScanner, now: Date) -> ScanCache {
+        guard let scanned = try? scanner.scan(cache: current, now: now) else { return current }
+        if scanned != current { try? save(scanned) }
+        return scanned
+    }
 }

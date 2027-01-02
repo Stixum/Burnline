@@ -16,8 +16,7 @@ import Foundation
 /// starts where the projection's epoch starts, so the chart and the popover's
 /// "Rate since re-grant" row measure the new allowance from the same point.
 ///
-/// Geometry lives here, not in the view, because `Sources/Burnline` has no
-/// test target.
+/// Geometry lives here, not in the view, so tests can check it.
 public enum HistoryPace {
     /// A straight dashed line on the elapsed-by-percent plane.
     public struct Segment: Equatable, Sendable {

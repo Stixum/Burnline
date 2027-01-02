@@ -185,3 +185,22 @@ private func settingsJSON(multipliers: String) -> String {
     #expect(loaded.notifications == .default)
     #expect(loaded.refreshesUsageAutomatically == false)
 }
+
+/// What a scan read has to be on disk, or the next launch reads every
+/// transcript again. A scan that found nothing new writes nothing.
+@Test func aScanIsSavedWhenSomethingMovedAndOnlyThen() throws {
+    let transcripts = tempDirectory(), data = tempDirectory()
+    let store = CacheStore(directory: data), scanner = TranscriptScanner(rootURL: transcripts)
+    let file = data.appendingPathComponent("scan-cache.json")
+    let now = Date()
+    let line = #"{"type":"assistant","timestamp":"\#(now.addingTimeInterval(-3_600).ISO8601Format())","message":{"model":"claude-sonnet-5","usage":{"input_tokens":1,"output_tokens":7}}}"#
+    try Data((line + "\n").utf8).write(to: transcripts.appendingPathComponent("a.jsonl"))
+
+    let first = store.scan(from: ScanCache(), with: scanner, now: now)
+    #expect(first.files.count == 1)
+    #expect(store.load() == first)
+
+    try FileManager.default.removeItem(at: file)
+    #expect(store.scan(from: first, with: scanner, now: now) == first)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+}

@@ -38,6 +38,20 @@ public struct AuthBlock: Equatable, Sendable {
     }
 }
 
+/// What a single run of `claude auth status` established.
+///
+/// ⚠️ Three outcomes, not two. `.noAnswer` is **not** `.credentialPresent`: a
+/// probe that could not run says nothing about the user's credentials, and
+/// collapsing the two would let a missing binary read as proof of health.
+public enum AuthProbeResult: Equatable, Sendable {
+    /// Exit 0. A credential exists. Says nothing about whether it still works.
+    case credentialPresent
+    /// Exit 1, with the keychain disambiguated.
+    case blocked(AuthBlock.Kind)
+    /// The probe did not run to completion.
+    case noAnswer
+}
+
 /// Reads `claude auth status`'s exit code.
 ///
 /// ## Why the exit code and not the JSON
@@ -58,20 +72,6 @@ public struct AuthBlock: Equatable, Sendable {
 /// `refreshToken: ""` and `accessToken: ""`, and the presence check then reads
 /// false — so a *discovered*-dead credential does exit 1. Discovery is what a
 /// poll performs; this type only reports what the CLI has already concluded.
-/// What a single run of `claude auth status` established.
-///
-/// ⚠️ Three outcomes, not two. `.noAnswer` is **not** `.credentialPresent`: a
-/// probe that could not run says nothing about the user's credentials, and
-/// collapsing the two would let a missing binary read as proof of health.
-public enum AuthProbeResult: Equatable, Sendable {
-    /// Exit 0. A credential exists. Says nothing about whether it still works.
-    case credentialPresent
-    /// Exit 1, with the keychain disambiguated.
-    case blocked(AuthBlock.Kind)
-    /// The probe did not run to completion.
-    case noAnswer
-}
-
 public enum ClaudeAuthStatus {
 
     /// The exit code Claude Code uses for "no usable credential". Nothing else

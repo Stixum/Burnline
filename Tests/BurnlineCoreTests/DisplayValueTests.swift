@@ -148,8 +148,8 @@ import Foundation
 
 // MARK: - Weights are bounded above as well as below
 
-/// Weights multiply token counts. Unbounded above, a value typed into the
-/// Settings text field overflows the product to infinity, which then propagates
+/// Weights multiply token counts. Unbounded above, a value typed into
+/// `settings.json` overflows the product to infinity, which then propagates
 /// into every downstream figure.
 @Test func absurdWeightsAreClampedToAWorkableMaximum() {
     var weights = Weights.default
