@@ -19,9 +19,7 @@ public enum ConsumptionModel {
     }
 
     public static func units(for record: UsageRecord, weights: Weights) -> Double {
-        units(for: TokenCounts(input: record.inputTokens, output: record.outputTokens,
-                               cacheWrite: record.cacheWriteTokens, cacheRead: record.cacheReadTokens),
-              model: record.model, weights: weights)
+        units(for: record.counts, model: record.model, weights: weights)
     }
 
     /// Model id → rate, resolved once.
@@ -53,8 +51,10 @@ public enum ConsumptionModel {
     /// Takes the whole rate, not the multiplier alone: a caller holding only a
     /// multiplier would weigh cache reads at the wrong price.
     public static func units(for counts: TokenCounts, rate: ModelRate, weights: Weights) -> Double {
+        let hour = min(max(counts.cacheWrite1h, 0), counts.cacheWrite)
         let base = Double(counts.input) * weights.input
-            + Double(counts.cacheWrite) * weights.cacheWrite
+            + Double(counts.cacheWrite - hour) * weights.cacheWrite
+            + Double(hour) * weights.cacheWrite1h
             + Double(counts.cacheRead) * rate.cacheRead
             + Double(counts.output) * weights.output
         return base * rate.multiplier

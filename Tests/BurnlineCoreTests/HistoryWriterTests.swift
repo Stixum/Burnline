@@ -139,9 +139,9 @@ private func nothingNew() -> HistoryArchive.Payload {
         filledBy: "fill", observation: nil)
 
     #expect(await writer.currentCoverage().records.isEmpty)
-    // The rows are harmless and are kept: the next flush restates that bucket
-    // in full and dedupe-on-read resolves it.
-    #expect(try rawCellLines(in: dir) == 1)
+    // Nor are its rows kept. The chat can move to another project folder before
+    // the bucket closes, and the next read would save it again beside them.
+    #expect(try rawCellLines(in: dir) == 0)
 }
 
 // MARK: - Serialization

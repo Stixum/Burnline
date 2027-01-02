@@ -114,6 +114,16 @@ public struct HistoryStore: Sendable {
         return (sorted, skipped)
     }
 
+    /// Throws when a cell file touching `range` is there and cannot be read.
+    /// `rows(in:)` reads such a file as empty.
+    func checkReadable(_ range: ClosedRange<Int>) throws {
+        for name in HistoryFileName.forRange(from: Date(timeIntervalSince1970: Double(range.lowerBound)),
+                                             to: Date(timeIntervalSince1970: Double(range.upperBound))) {
+            let file = directory.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: file.path) { _ = try Data(contentsOf: file) }
+        }
+    }
+
     /// Rewrites every cell file touching `range`: rows whose bucket is in
     /// `range` and accepted by `replaces` are dropped, and the given rows that
     /// pass the same test take their place. Each file is rewritten whole,
@@ -320,11 +330,15 @@ public struct HistoryStore: Sendable {
 
     // MARK: - Manifest
 
+    /// 🔴 A manifest that is missing or cannot be read says nothing about who
+    /// counted the cells, so it must not read as "before versioning" (nil): a
+    /// heal would then REPLACE an archive whose totals are right, and lose the
+    /// cells whose transcripts are gone.
     public func loadManifest() throws -> HistoryManifest {
         guard let data = try? Data(contentsOf: url("manifest.json")),
               let manifest = try? JSON.decoder.decode(HistoryManifest.self, from: data),
               manifest.isCompatible
-        else { return HistoryManifest() }
+        else { return HistoryManifest(parserVersion: TranscriptParser.firstWithTodaysTotals) }
         return manifest
     }
 

@@ -14,8 +14,17 @@ public struct TranscriptParser {
     /// 1 — one record per transcript line (to 1.5): a multi-block message
     /// counted once per block. 2 — one record per message, per-field maximum
     /// across its lines (1.5.1). 3 — project names from the transcripts' own
-    /// `cwd` (see `ProjectName`), so a heal renames what it re-reads.
-    public static let version = 3
+    /// `cwd` (see `ProjectName`), so a heal renames what it re-reads. 4: the
+    /// 1-hour part of the cache writes, which costs more.
+    public static let version = 4
+
+    /// The first version whose totals and project names still stand. An archive
+    /// counted by it or a later one keeps them, and a heal only fills in the
+    /// kinds of cache write (`HistoryWriter.fillKinds`). An older one is
+    /// replaced: 1 counted too high, and 2 had other project names. Move it up
+    /// when a change makes the same transcript total to less, or renames a
+    /// project; a change that adds another figure needs a fill of its own.
+    static let firstWithTodaysTotals = 3
 
     private let fractional: ISO8601DateFormatter
     private let plain: ISO8601DateFormatter
@@ -123,7 +132,8 @@ public struct TranscriptParser {
                 let counts = TokenCounts(input: usage.inputTokens ?? 0,
                                          output: usage.outputTokens ?? 0,
                                          cacheWrite: usage.cacheCreationInputTokens ?? 0,
-                                         cacheRead: usage.cacheReadInputTokens ?? 0)
+                                         cacheRead: usage.cacheReadInputTokens ?? 0,
+                                         cacheWrite1h: usage.cacheCreation?.ephemeral1hInputTokens ?? 0)
                 let model = raw.message?.model ?? ""
 
                 if let id = raw.message?.id, id == currentId {
@@ -133,9 +143,10 @@ public struct TranscriptParser {
                     let delta = TranscriptParser.difference(grown, credited)
                     credited = grown
                     if let index = currentIndex {
-                        records[index] = TranscriptParser.record(records[index], adding: delta)
+                        records[index] = UsageRecord(timestamp: records[index].timestamp, model: records[index].model,
+                                                     counts: records[index].counts + delta)
                     } else {
-                        records.append(TranscriptParser.record(timestamp: timestamp, model: model, counts: delta))
+                        records.append(UsageRecord(timestamp: timestamp, model: model, counts: delta))
                         currentIndex = records.count - 1
                     }
                     continue
@@ -144,7 +155,7 @@ public struct TranscriptParser {
                 currentId = raw.message?.id
                 currentMax = counts
                 credited = counts
-                records.append(TranscriptParser.record(timestamp: timestamp, model: model, counts: counts))
+                records.append(UsageRecord(timestamp: timestamp, model: model, counts: counts))
                 currentIndex = currentId == nil ? nil : records.count - 1
             }
         }
@@ -153,7 +164,8 @@ public struct TranscriptParser {
     private static func max(_ a: TokenCounts, _ b: TokenCounts) -> TokenCounts {
         TokenCounts(input: Swift.max(a.input, b.input), output: Swift.max(a.output, b.output),
                     cacheWrite: Swift.max(a.cacheWrite, b.cacheWrite),
-                    cacheRead: Swift.max(a.cacheRead, b.cacheRead))
+                    cacheRead: Swift.max(a.cacheRead, b.cacheRead),
+                    cacheWrite1h: Swift.max(a.cacheWrite1h, b.cacheWrite1h))
     }
 
     /// `a − b`, never below zero per field; `a` is a per-field maximum that
@@ -161,21 +173,8 @@ public struct TranscriptParser {
     private static func difference(_ a: TokenCounts, _ b: TokenCounts) -> TokenCounts {
         TokenCounts(input: Swift.max(0, a.input - b.input), output: Swift.max(0, a.output - b.output),
                     cacheWrite: Swift.max(0, a.cacheWrite - b.cacheWrite),
-                    cacheRead: Swift.max(0, a.cacheRead - b.cacheRead))
-    }
-
-    private static func record(timestamp: Date, model: String, counts: TokenCounts) -> UsageRecord {
-        UsageRecord(timestamp: timestamp, model: model,
-                    inputTokens: counts.input, outputTokens: counts.output,
-                    cacheWriteTokens: counts.cacheWrite, cacheReadTokens: counts.cacheRead)
-    }
-
-    private static func record(_ existing: UsageRecord, adding delta: TokenCounts) -> UsageRecord {
-        UsageRecord(timestamp: existing.timestamp, model: existing.model,
-                    inputTokens: existing.inputTokens + delta.input,
-                    outputTokens: existing.outputTokens + delta.output,
-                    cacheWriteTokens: existing.cacheWriteTokens + delta.cacheWrite,
-                    cacheReadTokens: existing.cacheReadTokens + delta.cacheRead)
+                    cacheRead: Swift.max(0, a.cacheRead - b.cacheRead),
+                    cacheWrite1h: Swift.max(0, a.cacheWrite1h - b.cacheWrite1h))
     }
 
     private func date(from string: String) -> Date? {
@@ -202,12 +201,30 @@ private struct TranscriptLine: Decodable {
         let outputTokens: Int?
         let cacheCreationInputTokens: Int?
         let cacheReadInputTokens: Int?
+        let cacheCreation: CacheCreation?
 
         enum CodingKeys: String, CodingKey {
             case inputTokens = "input_tokens"
             case outputTokens = "output_tokens"
             case cacheCreationInputTokens = "cache_creation_input_tokens"
             case cacheReadInputTokens = "cache_read_input_tokens"
+            case cacheCreation = "cache_creation"
+        }
+    }
+
+    /// `cache_creation_input_tokens` again, by how long each part is kept.
+    struct CacheCreation: Decodable {
+        let ephemeral1hInputTokens: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case ephemeral1hInputTokens = "ephemeral_1h_input_tokens"
+        }
+
+        /// Never throws. This block only refines a price, and a shape it does
+        /// not know must not cost the whole line.
+        init(from decoder: Decoder) throws {
+            let container = try? decoder.container(keyedBy: CodingKeys.self)
+            ephemeral1hInputTokens = try? container?.decodeIfPresent(Int.self, forKey: .ephemeral1hInputTokens)
         }
     }
 }

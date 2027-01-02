@@ -34,6 +34,9 @@ public struct HistoryFill: Sendable {
         public let truncated: Bool
         /// Files actually opened — pins the mtime lower bound in a test.
         public let filesOpened: Int
+        /// Files and folders that could not be read. Their usage is missing
+        /// from `rows`, and nothing else says so.
+        public internal(set) var filesUnread = 0
         /// Encoded folder → the `cwd` values its transcripts named. `rows`
         /// carry the folder as `project`; `HistoryWriter` names them.
         public let workingDirectories: [String: Set<String>]
@@ -111,7 +114,8 @@ public struct HistoryFill: Sendable {
         var filesOpened = 0
         var oldest: Date?
 
-        let files = candidateFiles(from: from)
+        let (files, unreadable) = candidateFiles(from: from)
+        var filesUnread = unreadable
 
         // Reported before anything is opened, so a caller gets a real
         // denominator up front instead of an indeterminate spinner — and so a
@@ -125,7 +129,10 @@ public struct HistoryFill: Sendable {
             // count; see `Progress`.
             defer { onProgress(Progress(filesOpened: index + 1, filesTotal: files.count)) }
 
-            guard let (parsed, _) = reader.read(url, from: 0, after: nil, tail: .parse) else { continue }
+            guard let (parsed, _) = reader.read(url, from: 0, after: nil, tail: .parse) else {
+                filesUnread += 1
+                continue
+            }
             filesOpened += 1
 
             // Every file examined, not just the ones that emit rows: the display
@@ -145,10 +152,7 @@ public struct HistoryFill: Sendable {
                 let cell = Cell(bucket: Bucket.key(for: record.timestamp) * step,
                                 directory: directory,
                                 model: record.model)
-                totals[cell, default: .zero] += TokenCounts(input: record.inputTokens,
-                                                            output: record.outputTokens,
-                                                            cacheWrite: record.cacheWriteTokens,
-                                                            cacheRead: record.cacheReadTokens)
+                totals[cell, default: .zero] += record.counts
             }
         }
 
@@ -162,11 +166,13 @@ public struct HistoryFill: Sendable {
         // No record at all is truncated, not clean: nothing was found that
         // reaches the start, and claiming coverage never verified is the one
         // answer this archive cannot recover from.
-        return Result(rows: rows,
-                      truncated: (oldest ?? .distantFuture) > from,
-                      filesOpened: filesOpened,
-                      workingDirectories: directories,
-                      readStartedAt: readStartedAt)
+        var result = Result(rows: rows,
+                            truncated: (oldest ?? .distantFuture) > from,
+                            filesOpened: filesOpened,
+                            workingDirectories: directories,
+                            readStartedAt: readStartedAt)
+        result.filesUnread = filesUnread
+        return result
     }
 
     /// Every record in the buckets a coverage range names, folded into rows.
@@ -193,11 +199,13 @@ public struct HistoryFill: Sendable {
         let read = try cells(from: Date(timeIntervalSince1970: Double(range.lowerBound)),
                              to: Date(timeIntervalSince1970: Double(range.upperBound) + Bucket.seconds),
                              onProgress: onProgress)
-        return Result(rows: read.rows.filter { range.contains($0.bucket) },
-                      truncated: read.truncated,
-                      filesOpened: read.filesOpened,
-                      workingDirectories: read.workingDirectories,
-                      readStartedAt: read.readStartedAt)
+        var result = Result(rows: read.rows.filter { range.contains($0.bucket) },
+                            truncated: read.truncated,
+                            filesOpened: read.filesOpened,
+                            workingDirectories: read.workingDirectories,
+                            readStartedAt: read.readStartedAt)
+        result.filesUnread = read.filesUnread
+        return result
     }
 
     /// Every file this range could possibly draw from, in enumeration order.
@@ -208,19 +216,28 @@ public struct HistoryFill: Sendable {
     /// needed to stop doing. The extra pass costs a directory walk and one
     /// `stat` per file — nothing next to reading ~2,470 of them, and the `stat`
     /// was already being paid here.
-    private func candidateFiles(from: Date) -> [URL] {
+    private func candidateFiles(from: Date) -> (files: [URL], unread: Int) {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+        var unread = 0
         let enumerator = FileManager.default.enumerator(
             at: rootURL,
             includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles]
+            options: [.skipsHiddenFiles],
+            // A folder that cannot be opened is otherwise skipped in silence.
+            errorHandler: { _, _ in
+                unread += 1
+                return true
+            }
         )
 
         var found: [URL] = []
         while let url = enumerator?.nextObject() as? URL {
             guard url.pathExtension == "jsonl" else { continue }
-            guard let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true else { continue }
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+                unread += 1
+                continue
+            }
+            guard values.isRegularFile == true else { continue }
 
             // The one mtime bound that belongs here. mtime is the last append,
             // so every record in the file precedes it: a file untouched since
@@ -238,7 +255,7 @@ public struct HistoryFill: Sendable {
 
             found.append(url)
         }
-        return found
+        return (found, unread)
     }
 
     /// 🔴 The aggregation identity, and it carries no file. Several transcripts

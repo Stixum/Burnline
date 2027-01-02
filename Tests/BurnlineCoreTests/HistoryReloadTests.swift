@@ -184,21 +184,24 @@ private func freshnessLine(readRevision: Int, archiveRevision: Int,
 
 // MARK: - The writer counts only writes that landed
 
-@Test func cellsForTheBucketStillFillingAdvanceTheRevision() async throws {
-    // A busy minute: the flush restates the bucket still filling and claims no
-    // coverage (the clamp refuses an unclosed bucket). Those rows are the only
-    // write, so they must move the revision or the window sees new cells only
-    // every 15 minutes.
+@Test func cellsWrittenWithoutAClaimAdvanceTheRevision() async throws {
+    // A claim can fail after the rows are in. Those rows are then the only
+    // write, so they must move the revision or an open window does not show
+    // them.
     let dir = reloadDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
     let writer = HistoryWriter(store: HistoryStore(directory: dir), schedule: reloadSchedule)
 
     let filling = Bucket.key(for: Date()) * reloadStep
     let before = await writer.revision
-    await writer.commit(payload: HistoryArchive.Payload(rows: [reloadCell(filling)],
-                                                        span: filling...filling),
+    await writer.commit(payload: HistoryArchive.Payload(rows: [reloadCell(filling)], span: nil),
                         filledBy: "scan", observation: nil)
-    #expect(await writer.currentCoverage().contains(filling) == false)
+    #expect(await writer.revision == before, "nothing is written for a bucket still filling")
+
+    let closed = filling - 2 * reloadStep
+    await writer.commit(payload: HistoryArchive.Payload(rows: [reloadCell(closed)], span: nil),
+                        filledBy: "scan", observation: nil)
+    #expect(await writer.currentCoverage().contains(closed) == false)
     #expect(await writer.revision > before)
 }
 

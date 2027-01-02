@@ -87,6 +87,20 @@ private func allRows(_ store: HistoryStore) throws -> [HistoryRow] {
     #expect(try allRows(store) == [healCell(old, output: 10), healCell(recent, output: 4)])
 }
 
+/// A bucket nobody has claimed is the gap fill's, and keeps its rows.
+@Test func aHealLeavesABucketNobodyClaimed() async throws {
+    let first = healBucket(daysAgo(12)), gap = healBucket(daysAgo(10)), last = healBucket(daysAgo(8))
+    let store = try oldArchive(healDirectory(), from: daysAgo(12), through: daysAgo(12),
+                               rows: [first, gap, last].map { healCell($0, output: 10) })
+    try store.appendCoverage(CoverageRecord(from: last, through: last, filledBy: "fill"))
+    let writer = HistoryWriter(store: store, schedule: healSchedule)
+    let range = try #require(await writer.rangeToHeal(since: daysAgo(20)))
+
+    #expect(await writer.heal(rows: [first, gap, last].map { healCell($0, output: 5) }, range: range))
+
+    #expect(try allRows(store) == [healCell(first, output: 5), healCell(gap, output: 10), healCell(last, output: 5)])
+}
+
 /// A corrupt line is skipped on read but never destroyed on rewrite: it is not
 /// this pass's to judge, and a rewrite that silently drops what it cannot parse
 /// is how an archive quietly loses part of itself.
@@ -137,12 +151,16 @@ private func allRows(_ store: HistoryStore) throws -> [HistoryRow] {
     let writer = HistoryWriter(store: store, schedule: healSchedule)
 
     let range = try #require(await writer.rangeToHeal(since: daysAgo(20)))
-    _ = await writer.heal(rows: [healCell(inside, output: 30), healCell(inside + healStep, output: 20)],
-                          range: range)
+    var first = healCell(inside, output: 30)
+    first.cacheWrite = 9
+    first.cacheWrite1h = 7
+    _ = await writer.heal(rows: [first, healCell(inside + healStep, output: 20)], range: range)
 
     let windows = try store.loadWindows()
     var expected = healable
     expected.output = 50
+    expected.cacheWrite = 9
+    expected.cacheWrite1h = 7
     #expect(windows == [straddling, expected])
 }
 

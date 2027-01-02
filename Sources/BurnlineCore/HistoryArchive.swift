@@ -18,8 +18,8 @@ public enum HistoryArchive {
         /// Encoded folder → the `cwd` values its transcripts named: the
         /// evidence the writer names a folder from.
         public let workingDirectories: [String: Set<String>]
-        /// When the read behind `rows` began, for a caller whose read takes a
-        /// while. Nil for the flush, whose `span` already stops at its scan.
+        /// When the read behind `rows` began. What reached the disk later is
+        /// not in them, however long the commit takes to come.
         public let readStartedAt: Date?
 
         /// Explicit and public — the memberwise init is internal, and callers
@@ -51,6 +51,7 @@ public enum HistoryArchive {
         }
     }
 
+    /// `closedBefore` is when the scan behind `cache` began.
     public static func payload(from cache: ScanCache, coverage: Coverage,
                                through closedBefore: Int) -> Payload {
         let step = Int(Bucket.seconds)
@@ -68,7 +69,8 @@ public enum HistoryArchive {
         }
         return Payload(rows: rows(from: cache, coverage: coverage, through: closedBefore),
                        span: lo...hi, truncated: false,
-                       workingDirectories: workingDirectories(in: cache))
+                       workingDirectories: workingDirectories(in: cache),
+                       readStartedAt: Date(timeIntervalSince1970: Double(closedBefore)))
     }
 
     /// Rows for every CLOSED bucket that coverage does not already hold.

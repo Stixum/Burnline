@@ -72,11 +72,13 @@ private func setAsideWindows(in directory: URL) throws -> [URL] {
 @Test func aBucketStillOpenWhenTheReadBeganIsNotClaimed() async throws {
     let directory = try claimDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
-    let writer = HistoryWriter(store: HistoryStore(directory: directory), schedule: claimSchedule)
     let closedSince = openBucket() - claimStep
+    // Ten minutes after it closed, so only the read's start can hold it back.
+    let now = Date(timeIntervalSince1970: Double(closedSince + claimStep + 600))
+    let writer = HistoryWriter(store: HistoryStore(directory: directory), schedule: claimSchedule, clock: { now })
     let read = HistoryFill.Result(
         rows: [claimCell(closedSince)], truncated: false, filesOpened: 1, workingDirectories: [:],
-        readStartedAt: Date(timeIntervalSince1970: Double(closedSince + 60)))
+        readStartedAt: Date(timeIntervalSince1970: Double(closedSince + 300)))
 
     await writer.commit(payload: .init(fill: read, span: (closedSince - 4 * claimStep)...closedSince),
                         filledBy: "fill", observation: nil)
@@ -155,7 +157,7 @@ private func archiveClaimedAhead(_ directory: URL, anchor: Date?) throws -> (His
 
     let rows = try store.rows(in: Date(timeIntervalSince1970: 0)...Date()).rows
     #expect(rows.reduce(0) { $0 + $1.counts.output } == 600)
-    let lastClosed = openBucket() - claimStep
+    let lastClosed = (Bucket.key(for: Date() - HistoryWriter.settlingTime) - 1) * claimStep
     #expect(await writer.currentCoverage().ranges == [(stepped - 40 * claimStep)...lastClosed])
     // From the log too, or a relaunch would claim it all again.
     #expect(try store.loadCoverage().ranges == [(stepped - 40 * claimStep)...lastClosed])
