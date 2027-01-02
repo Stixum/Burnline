@@ -176,13 +176,15 @@ public actor HistoryWriter {
     /// that stays unreadable, re-reads at each launch. Losing archived weeks is
     /// not recoverable; a background re-read is.
     ///
-    /// One that only gets its kinds filled in needs neither. Usage the read did
-    /// not find keeps the lower price, and is not asked for again.
+    /// One that only gets its kinds filled in needs neither. With a file that
+    /// could not be read it takes what was read, since those transcripts may be
+    /// gone by the next launch, and runs once more then. Usage that neither
+    /// read found keeps the lower price.
     public func heal(_ fill: HistoryFill.Result, range: ClosedRange<Int>) async -> HealOutcome {
         guard fill.filesOpened > 0 else { return .refused }
         if replacesTotals(), fill.truncated || fill.filesUnread > 0 { return .refused }
         let rows = named(fill.rows, workingDirectories: fill.workingDirectories)
-        return await heal(rows: rows, range: range) ? .healed : .failed
+        return await heal(rows: rows, range: range, missedAFile: fill.filesUnread > 0) ? .healed : .failed
     }
 
     /// Whether the archive's totals and names are to be replaced, rather than
@@ -222,7 +224,7 @@ public actor HistoryWriter {
         }
         for (cell, kind) in zip(held, kinds) { left[block(cell), default: 0] -= kind }
         for (index, cell) in held.enumerated() {
-            // What an interrupted heal already gave it counts, or each retry
+            // What an earlier run already gave it counts, or each run
             // would give it more.
             let own = min(cell.cacheWrite, read[cell.key]?.cacheWrite1h ?? 0)
             let missing = cell.cacheWrite - (read[cell.key]?.cacheWrite ?? 0) - (kinds[index] - own)
@@ -279,7 +281,8 @@ public actor HistoryWriter {
     /// archive whose totals stand gets its kinds of cache write (`fillKinds`).
     /// In an older one the cells are replaced, and the totals of every window
     /// row wholly inside the range restated. Either way the archive is then
-    /// recorded as current. Returns false when a write failed, in which case
+    /// recorded as current, or, with `missedAFile`, left for one more run, once.
+    /// Returns false when a write failed, in which case
     /// nothing is recorded and the next launch heals again.
     ///
     /// To replace, `rows` must be a complete re-read of `range`: every bucket in
@@ -289,12 +292,13 @@ public actor HistoryWriter {
     ///
     /// A window row straddling `range.lowerBound` is left exactly as it was:
     /// part of it cannot be re-read, and a total that is half one parser's
-    /// count and half another's is not better than either.
+    /// count and half another's is not better than either. So a week that falls
+    /// behind the range before the second run keeps the first run's figure.
     ///
     /// ⚠️ `internal`, and the narrowing is the point: the app must come in
     /// through `heal(_:range:)`, which refuses a read that cannot stand in for
     /// the archive.
-    func heal(rows: [HistoryRow], range: ClosedRange<Int>) async -> Bool {
+    func heal(rows: [HistoryRow], range: ClosedRange<Int>, missedAFile: Bool = false) async -> Bool {
         let coverage = coverage
         let replaces = replacesTotals()
         do {
@@ -347,7 +351,8 @@ public actor HistoryWriter {
         }
 
         do {
-            try store.recordParserVersion(TranscriptParser.version)
+            if missedAFile { try store.recordRecountAgain(orVersion: TranscriptParser.version) }
+            else { try store.recordParserVersion(TranscriptParser.version) }
         } catch {
             return false
         }
@@ -638,9 +643,15 @@ public actor HistoryWriter {
         return kept
     }
 
-    /// Cells for every window that could still be written.
+    /// How far back the launch fill reaches: one day past Claude Code's 30-day
+    /// `cleanupPeriodDays` default. Coverage older than this can never be
+    /// claimed — the transcripts are gone.
+    public static let fillHorizon: TimeInterval = 31 * 86_400
+
+    /// The instant the flush reads cells from, for every window that could still
+    /// be written, or nil when nothing is readable.
     ///
-    /// Starts at the oldest covered bucket and then steps forward over the rows
+    /// It starts at the oldest covered bucket and then steps forward over the rows
     /// that already own it, so the read reaches back exactly as far as the
     /// oldest window still missing and no further. In the steady state that is
     /// the newest row's end, which is what keeps this off the whole archive on
@@ -652,12 +663,7 @@ public actor HistoryWriter {
     /// totalled from nothing and the archive would record real weeks as zero —
     /// permanently, since a window row is written once. This is the same defect
     /// as the ledger's high-water skip and hides directly behind it.
-    /// How far back the launch fill reaches: one day past Claude Code's 30-day
-    /// `cleanupPeriodDays` default. Coverage older than this can never be
-    /// claimed — the transcripts are gone.
-    public static let fillHorizon: TimeInterval = 31 * 86_400
-
-    /// The instant the flush reads cells from, or nil when nothing is readable.
+    ///
     /// Pure, so the rule has tests; `writeCompletedWindows` is its only caller
     /// and hands the same instant to the ledger as `cellsFrom`, so a window the
     /// read skipped can never be written from no cells.

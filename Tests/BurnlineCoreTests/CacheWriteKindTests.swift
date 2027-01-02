@@ -293,6 +293,37 @@ private func saved(_ store: HistoryStore) throws -> [String: TokenCounts] {
     }
 }
 
+/// A transcript that cannot be read now may be readable at the next launch. So
+/// the recount runs once more then, and never a third time. What it can read now
+/// it fills in now: that transcript may be gone by then.
+@Test func theRecountRunsOnceMoreForATranscriptItCouldNotRead() async throws {
+    for readableLater in [true, false] {
+        let f = try recountFixture()
+        let reset = Date(timeIntervalSince1970: 1_790_000_000)
+        try f.store.saveManifest(HistoryManifest(lastObservedReset: reset, parserVersion: 3))
+        let file = f.root.appendingPathComponent("-Users-me-b/s.jsonl")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        #expect(try await recount(f) == .healed)
+        #expect(try saved(f.store) == ["a": TokenCounts(cacheWrite: 1_000, cacheWrite1h: 500),
+                                       "b": TokenCounts(cacheWrite: 300)])
+        #expect(try f.store.loadWindows().map(\.counts) == [TokenCounts(cacheWrite: 1_300, cacheWrite1h: 500)])
+        #expect(try f.store.loadManifest().parserVersion == 3)
+
+        try FileManager.default.removeItem(at: f.root.appendingPathComponent("-Users-me-a/s.jsonl"))
+        if readableLater {
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+        let b = readableLater ? 150 : 0
+        #expect(try await recount(f) == .healed)
+        #expect(try saved(f.store) == ["a": TokenCounts(cacheWrite: 1_000, cacheWrite1h: 500),
+                                       "b": TokenCounts(cacheWrite: 300, cacheWrite1h: b)])
+        #expect(try f.store.loadWindows().map(\.counts) == [TokenCounts(cacheWrite: 1_300, cacheWrite1h: 500 + b)])
+        // Nothing of the second run is left for a later recount to trip over.
+        #expect(try f.store.loadManifest() == HistoryManifest(lastObservedReset: reset,
+                                                              parserVersion: TranscriptParser.version))
+    }
+}
+
 /// Part of one block's usage is gone: the saved total stays.
 @Test func theRecountNeverLowersABlock() async throws {
     let f = try recountFixture()

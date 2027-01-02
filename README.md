@@ -51,10 +51,10 @@ Local files. No credentials, no telemetry, and no usage data ever leaves your Ma
 |---|---|---|
 | `~/.claude/projects/**/*.jsonl` | read | Token counts between readings |
 | `~/Library/Application Support/Burnline/` | read/write | Its own cache and settings |
-| `~/.claude.json` | read | The `cachedUsageUtilization` block, plus your plan tier |
+| `~/.claude.json` | read | The `cachedUsageUtilization` block |
 | `~/.claude/settings.json` | read, and write on your click | The status line, backed up first, and how long Claude Code keeps transcripts |
 
-From the transcripts it keeps each response's timestamp, model, token counts, project directory and the working directory Claude Code recorded (that is where project names come from), never the message text. `~/.claude.json` also lists every project path on your machine and your account's email; Burnline keeps nothing from it except the usage block and the plan tier string.
+From the transcripts it keeps each response's timestamp, model, token counts, project directory and the working directory Claude Code recorded (that is where project names come from), never the message text. `~/.claude.json` also lists every project path on your machine and your account's email; Burnline keeps nothing from it except the usage block.
 
 **Unsandboxed, on purpose.** `~/.claude` is a home dotfolder, not a TCC-protected location like Documents. An unsandboxed app reads it with no prompt and no Full Disk Access. Sandboxing would cut off the only data source.
 
@@ -98,11 +98,9 @@ Every real reading is account-wide and corrects for all of it. Only the forward 
 
 If the figure stops because **Claude Code is signed out**, the menu bar figure gains a `!` instead of a `~` — an extrapolation that can never correct itself is a stronger statement than one that will — and the popover says so, with a button that opens a Terminal window running `claude auth login`. Burnline never starts a sign-in on its own; you click, or nothing happens.
 
-## Extra usage and API credits
+## Extra usage
 
 **If you use extra usage, the popover shows what you've spent this month against your cap**, as `Extra usage  $12.40 of $35`. Past an hour old it says so (`· 3h ago`), because the figure only moves when `/usage` runs. It turns amber with a ⚠ at the limit, and goes grey with a ⏸ while Anthropic has paused it and you've left it on (`paused · out of credits`). Turned off, or never set up, there is no row.
-
-**Settings states the API credits your plan includes**: $200 a month on Ultra, $100 on Max, with a link to the Console. That is eligibility, not a balance. The credits live in a Console organization Burnline can't read, and they pay for the API and the Agent SDK, not Claude Code, so they never move the weekly figure.
 
 ## Re-grants
 

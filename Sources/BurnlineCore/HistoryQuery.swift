@@ -78,8 +78,7 @@ public enum HistoryQuery {
     /// revised, so an unannotated one reads as a quiet week permanently.
     ///
     /// Assembled here rather than in the view, like `FiveHourStatus.rowValue`
-    /// and `Snapshot.Regrant.rowValue`: `Sources/Burnline` has no test target,
-    /// so a string built there is a string nothing can check.
+    /// and `Snapshot.Regrant.rowValue`, so tests can check the words.
     public struct RegrantNote: Equatable, Sendable {
         /// The Notes cell. Rendered in a text token — **never a curve ramp
         /// colour**, two of which sit under the contrast floor for text this

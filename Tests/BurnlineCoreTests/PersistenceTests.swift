@@ -186,6 +186,45 @@ private func settingsJSON(multipliers: String) -> String {
     #expect(loaded.refreshesUsageAutomatically == false)
 }
 
+/// Settings has no fields for the weights, so the file is the one place to
+/// change them. A weight left out or mistyped there cost every setting.
+@Test func aWeightMissingFromTheFileGetsItsOwnDefaultAndKeepsTheRest() throws {
+    let whole: [String: Any] = ["input": 3.0, "cacheWrite": 4.0, "cacheRead": 0.3, "output": 7.0, "defaultMultiplier": 2.0,
+                                "modelMultipliers": [["match": "opus", "multiplier": 3.0]]]
+    func load(_ weights: Any?) throws -> BurnlineSettings {
+        let dir = tempDirectory()
+        var file: [String: Any] = [
+            "resetSchedule": ["weekday": 6, "hour": 2, "minute": 0, "timeZoneIdentifier": "America/Chicago"],
+            "calibrationAnchors": [Any](), "launchAtLogin": true, "hasSeenOnboarding": true]
+        file["weights"] = weights
+        try JSONSerialization.data(withJSONObject: file).write(to: dir.appendingPathComponent("settings.json"))
+        let loaded = SettingsStore(directory: dir).load()
+        #expect(loaded.resetSchedule.weekday == 6 && loaded.launchAtLogin && loaded.hasSeenOnboarding, "\(weights ?? "none")")
+        return loaded
+    }
+    let edited = Weights(input: 3, cacheWrite: 4, cacheRead: 0.3, output: 7,
+                         modelMultipliers: [ModelMultiplier(match: "opus", multiplier: 3)], defaultMultiplier: 2)
+    #expect(try load(whole).weights == edited)
+
+    let usual = Weights.default
+    let resets: [(String, (inout Weights) -> Void)] = [
+        ("input", { $0.input = usual.input }), ("cacheWrite", { $0.cacheWrite = usual.cacheWrite }),
+        ("cacheRead", { $0.cacheRead = usual.cacheRead }), ("output", { $0.output = usual.output }),
+        ("defaultMultiplier", { $0.defaultMultiplier = usual.defaultMultiplier }),
+        ("modelMultipliers", { $0.modelMultipliers = usual.modelMultipliers })]
+    for (key, reset) in resets {
+        var expected = edited
+        reset(&expected)
+        for typo in [nil, "a word"] as [String?] {
+            var weights = whole
+            weights[key] = typo
+            #expect(try load(weights).weights == expected, "\(key): \(typo ?? "missing")")
+        }
+    }
+    #expect(try load(nil).weights == usual)
+    #expect(try load("a word").weights == usual)
+}
+
 /// What a scan read has to be on disk, or the next launch reads every
 /// transcript again. A scan that found nothing new writes nothing.
 @Test func aScanIsSavedWhenSomethingMovedAndOnlyThen() throws {

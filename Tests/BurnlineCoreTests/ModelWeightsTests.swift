@@ -88,18 +88,6 @@ func anEditedCacheReadAppliesToEveryModelAsTyped(model: String, typed: Double) {
                   0.20 / 2 * Double(perMillion)))
 }
 
-@Test func settingsSaysWhichCacheReadPriceIsInForce() {
-    var weights = Weights.default
-    let own = weights.cacheReadExplanation
-    #expect(own.contains("their own lower cache read price"))
-    weights.cacheRead = 0.2
-    #expect(weights.cacheReadExplanation != own)
-    // It names the number that turns the models' own prices back on.
-    #expect(weights.cacheReadExplanation.contains("back to 0.1 "))
-    weights.cacheRead = 0.1
-    #expect(weights.cacheReadExplanation == own)
-}
-
 // MARK: - Saved settings
 
 private func loadedWeights(multipliers: String, cacheRead: String = "0.1") throws -> Weights {
