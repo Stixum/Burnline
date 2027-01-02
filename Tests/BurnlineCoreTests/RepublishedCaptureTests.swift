@@ -78,7 +78,7 @@ private func republishable(capturedAt: TimeInterval,
 /// The read side, which also covers files written by anything that isn't this
 /// binary — the rollback script, or an older build still in someone's bundle.
 @Test func loadingARepublishedCaptureFromDiskDatesItHonestly() throws {
-    let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+    let directory = Scratch.root
         .appendingPathComponent("burnline-republish-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

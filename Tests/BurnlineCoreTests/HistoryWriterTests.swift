@@ -5,7 +5,7 @@ import Foundation
 // MARK: - Fixtures
 
 private func writerDirectory() -> URL {
-    FileManager.default.temporaryDirectory
+    Scratch.root
         .appendingPathComponent("burnline-writer-\(UUID().uuidString)")
 }
 

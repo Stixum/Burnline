@@ -8,7 +8,7 @@ import Foundation
 // minted — an exact instant, where the five-hour rule gives only an upper bound.
 
 private func datingTranscript(_ lines: [String]) -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-dating-\(UUID().uuidString).jsonl")
     try? Data(lines.joined(separator: "\n").appending("\n").utf8).write(to: url)
     return url

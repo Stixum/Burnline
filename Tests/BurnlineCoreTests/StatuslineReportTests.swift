@@ -62,7 +62,7 @@ import Foundation
 // MARK: - Where the write time comes from
 
 private func reportScratch() -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-report-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url.appendingPathComponent("captures"),
                                              withIntermediateDirectories: true)

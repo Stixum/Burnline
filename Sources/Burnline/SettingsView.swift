@@ -379,17 +379,17 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
                 }
+
+                // No stepper: Anthropic grades it, so there is no number to pick.
+                Text("Also alerts when Anthropic marks a model's own weekly limit as a warning or critical.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .disabled(!store.settings.notifications.enabled)
             // The system's disabled rendering is invisible on these dark
             // hardcoded surfaces — verified by screenshot: the chevrons
             // barely change. Dim explicitly so off looks off.
             .opacity(store.settings.notifications.enabled ? 1 : 0.45)
-
-            // No stepper: Anthropic grades it, so there is no number to pick.
-            Text("Also alerts when Anthropic marks a model's own weekly limit as a warning or critical.")
-                .font(.system(size: 11)).foregroundStyle(Theme.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
 
             notificationPermissionStatus
         }

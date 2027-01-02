@@ -9,7 +9,7 @@ import Foundation
 // protect.
 
 private func scratchDirectory() -> URL {
-    URL(fileURLWithPath: NSTemporaryDirectory())
+    Scratch.root
         .appendingPathComponent("burnline-datadir-\(UUID().uuidString)")
 }
 
@@ -101,7 +101,7 @@ private func withOverride(_ path: String) -> [String: String] {
     // the live ~/Library/Application Support/Burnline/poll-cwd on the machine
     // of anyone who ran the suite. Harmless in effect, and exactly the thing
     // this project claims its tests never do.
-    let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
+    let scratch = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     defer { try? FileManager.default.removeItem(at: scratch) }
 
@@ -112,7 +112,7 @@ private func withOverride(_ path: String) -> [String: String] {
 }
 
 @Test func pollWorkingDirectoryIsCreatedAndEmpty() throws {
-    let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
+    let scratch = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     defer { try? FileManager.default.removeItem(at: scratch) }
     setenv(ApplicationSupport.overrideKey, scratch.path, 1)

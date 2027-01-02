@@ -34,7 +34,7 @@ private struct Run { let status: Int32; let message: String; let root: URL }
 /// day ago: the previous build's output.
 private func run(_ command: String, environment: [String: String] = [:],
                  staleDirectory: String? = nil) throws -> Run {
-    let root = FileManager.default.temporaryDirectory
+    let root = Scratch.root
         .appendingPathComponent("burnline-gate-\(UUID().uuidString)")
     let tools = root.appendingPathComponent("tools")
     try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)

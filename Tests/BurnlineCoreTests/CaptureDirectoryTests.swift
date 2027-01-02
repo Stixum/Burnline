@@ -13,7 +13,7 @@ import Foundation
 // nothing is lost, so nothing needs arbitrating.
 
 private func directoryScratch() -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-capturedir-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url

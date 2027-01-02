@@ -70,12 +70,15 @@ public struct TranscriptScanner: Sendable {
             }
 
             // From `offset` to the last complete line. Never past a partial
-            // trailing write: sessions are appended to live. A file that
-            // cannot be read keeps its place.
-            let (parsed, newOffset) = reader.read(url, from: state.offset,
-                                                  after: state.lastMessage, tail: .leave)
-                ?? (TranscriptParser.Parsed(records: [], lastMessage: state.lastMessage,
-                                            workingDirectories: []), state.offset)
+            // trailing write: sessions are appended to live.
+            guard let (parsed, newOffset) = reader.read(url, from: state.offset,
+                                                        after: state.lastMessage, tail: .leave)
+            else {
+                // Not the new date and size: with those saved, the next scan
+                // would take the file for one it has already read.
+                cache.files[path] = state
+                continue
+            }
             for record in parsed.records {
                 let key = String(Bucket.key(for: record.timestamp))
                 let counts = TokenCounts(input: record.inputTokens,

@@ -129,7 +129,7 @@ private let stale: TimeInterval = 30 * 60
 }
 
 @Test func theMethodSurvivesARelaunch() throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = Scratch.root
         .appendingPathComponent("refresh-method-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -146,7 +146,7 @@ private let stale: TimeInterval = 30 * 60
 /// Versioned; discard, never migrate. Positive control:
 /// `aRefreshMethodFileAtTheCurrentVersionIsRead`.
 @Test func aRefreshMethodFileFromAnotherVersionIsDiscarded() throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = Scratch.root
         .appendingPathComponent("refresh-method-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -169,7 +169,7 @@ private let stale: TimeInterval = 30 * 60
 /// The positive control for the discard below: the same literal at the
 /// current version is read, so the discard is the version's doing.
 @Test func aRefreshMethodFileAtTheCurrentVersionIsRead() throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = Scratch.root
         .appendingPathComponent("refresh-method-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -181,7 +181,7 @@ private let stale: TimeInterval = 30 * 60
 /// An update that rewrites the file in place keeps the path; the later
 /// modification time is what makes it another build.
 @Test func anInPlaceUpdateWithALaterModificationTimeIsANewBuild() throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = Scratch.root
         .appendingPathComponent("claude-build-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -202,7 +202,7 @@ private let stale: TimeInterval = 30 * 60
 }
 
 @Test func theBuildFollowsTheSymlinkToTheFileAnUpdateReplaces() throws {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = Scratch.root
         .appendingPathComponent("claude-build-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
