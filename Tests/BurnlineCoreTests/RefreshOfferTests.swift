@@ -130,7 +130,7 @@ private func quietHelper(for age: TimeInterval) -> StatuslineReport {
 /// The answer has to outlive a relaunch, or "No thanks" means "ask me again
 /// tomorrow".
 @Test func theAnswerSurvivesASaveLoadRoundTrip() throws {
-    let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+    let directory = Scratch.root
         .appendingPathComponent("burnline-refresh-offer-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -7,7 +7,7 @@ import Foundation
 // work are client names.
 
 private func configScratch(_ contents: String) -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-config-\(UUID().uuidString).json")
     try? Data(contents.utf8).write(to: url)
     return url
@@ -39,7 +39,7 @@ private let configWithBlock = """
 /// Older Claude Code, or a different machine. Absent means the statusline path
 /// carries on untouched.
 @Test func aMissingConfigYieldsNoUtilization() {
-    let missing = URL(fileURLWithPath: NSTemporaryDirectory())
+    let missing = Scratch.root
         .appendingPathComponent("burnline-absent-\(UUID().uuidString).json")
     #expect(UtilizationStore(path: missing).load() == nil)
 }

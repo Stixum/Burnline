@@ -5,7 +5,7 @@ import Foundation
 private let reset: TimeInterval = 1_786_690_800
 
 private func highWaterScratch() -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-highwater-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url

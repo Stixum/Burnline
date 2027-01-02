@@ -3,7 +3,7 @@ import Foundation
 @testable import BurnlineCore
 
 private func settingsScratch() throws -> URL {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir

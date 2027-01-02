@@ -3,7 +3,7 @@ import Foundation
 @testable import BurnlineCore
 
 private func temporaryStore() -> (HistoryStore, URL) {
-    let dir = FileManager.default.temporaryDirectory
+    let dir = Scratch.root
         .appendingPathComponent("burnline-history-\(UUID().uuidString)")
     return (HistoryStore(directory: dir), dir)
 }

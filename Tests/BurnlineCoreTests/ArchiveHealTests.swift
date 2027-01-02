@@ -12,7 +12,7 @@ import Foundation
 // Fixtures are relative to now: retention is the whole subject.
 
 private func healDirectory() -> URL {
-    FileManager.default.temporaryDirectory
+    Scratch.root
         .appendingPathComponent("burnline-heal-\(UUID().uuidString)")
 }
 

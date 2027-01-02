@@ -53,7 +53,7 @@ import Testing
 }
 
 @Test func marksStoreRoundTrips() throws {
-    let dir = FileManager.default.temporaryDirectory
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -69,7 +69,7 @@ import Testing
 @Test func marksFromAnUnknownVersionAreDiscarded() throws {
     // Positive control required: "discarded" and "loaded but empty" are
     // indistinguishable without the paired same-content compatible load.
-    let dir = FileManager.default.temporaryDirectory
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -97,7 +97,7 @@ import Testing
 /// "discarded" and "loaded but happens to equal the default" are the same
 /// bytes on the way out.
 @Test func aV1MarksFileIsDiscardedNeverMigrated() throws {
-    let dir = FileManager.default.temporaryDirectory
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }

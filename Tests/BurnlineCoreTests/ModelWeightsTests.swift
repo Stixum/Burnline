@@ -115,7 +115,7 @@ func anEditedCacheReadAppliesToEveryModelAsTyped(model: String, typed: Double) {
 // MARK: - Saved settings
 
 private func loadedWeights(multipliers: String, cacheRead: String = "0.1") throws -> Weights {
-    let dir = FileManager.default.temporaryDirectory
+    let dir = Scratch.root
         .appendingPathComponent("burnline-model-weights-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }

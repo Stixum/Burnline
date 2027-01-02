@@ -14,7 +14,7 @@ private let claimSchedule = ResetSchedule(weekday: 5, hour: 9, minute: 0,
                                           timeZone: TimeZone(identifier: "UTC")!)
 
 private func claimDirectory() throws -> URL {
-    let url = FileManager.default.temporaryDirectory
+    let url = Scratch.root
         .appendingPathComponent("burnline-claim-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
@@ -318,7 +318,7 @@ private func weekEnding(in seconds: TimeInterval) -> WindowRow {
 /// A Mac with real transcripts, the real scanner, fill and writer, and a clock
 /// that can be wrong. `ahead` is how far, in seconds.
 private final class ClockMac {
-    let root = FileManager.default.temporaryDirectory
+    let root = Scratch.root
         .appendingPathComponent("burnline-clock-\(UUID().uuidString)")
     var store: HistoryStore { HistoryStore(directory: root.appendingPathComponent("history")) }
     /// `scan-cache.json`: it outlives a relaunch.

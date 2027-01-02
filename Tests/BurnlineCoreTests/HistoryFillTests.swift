@@ -29,7 +29,7 @@ private struct FillTree: ~Copyable {
     let root: URL
 
     init() {
-        root = URL(fileURLWithPath: NSTemporaryDirectory())
+        root = Scratch.root
             .appendingPathComponent("burnline-fill-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }

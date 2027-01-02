@@ -12,7 +12,7 @@ import Foundation
 // MARK: - Fixtures
 
 private func reloadDirectory() -> URL {
-    FileManager.default.temporaryDirectory
+    Scratch.root
         .appendingPathComponent("burnline-reload-\(UUID().uuidString)")
 }
 

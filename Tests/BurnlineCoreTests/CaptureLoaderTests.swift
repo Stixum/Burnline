@@ -10,14 +10,14 @@ import Foundation
 // and it lives in Core so the gathering rule has a test.
 
 private func scratchDirectory() -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-loader-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
 
 private func transcript(lastTurnAt iso: String) -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-loader-\(UUID().uuidString).jsonl")
     let line = #"{"type":"assistant","timestamp":"\#(iso)","message":{"model":"claude-opus-5","usage":{"input_tokens":1,"output_tokens":1}}}"#
     try? Data((line + "\n").utf8).write(to: url)
@@ -25,7 +25,7 @@ private func transcript(lastTurnAt iso: String) -> URL {
 }
 
 private func config(fetchedAtMs: Int) -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-loader-\(UUID().uuidString).json")
     let json = """
     {"cachedUsageUtilization":{"fetchedAtMs":\(fetchedAtMs),

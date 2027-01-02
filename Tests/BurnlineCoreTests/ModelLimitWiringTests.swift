@@ -31,3 +31,16 @@ private func appFile(_ name: String) throws -> String {
     #expect(popover.contains("case .critical: symbolRow(\"exclamationmark.octagon.fill\", scoped.rowLabel, scoped.rowValue, tint: Theme.danger)"))
     #expect(popover.contains(".help(scoped.rowHelp)"))
 }
+
+/// The model-limit line goes dim with the three steppers above it when
+/// notifications are off. It sat below the group that is dimmed, so it read as
+/// something that still alerts.
+@Test func theModelLimitLineDimsWithTheOtherAlertsWhenNotificationsAreOff() throws {
+    let settings = try appFile("SettingsView.swift")
+    let section = try #require(settings.range(of: "var notificationsSection: some View {")?.upperBound)
+    let text = settings[section...]
+    let group = try #require(text.range(of: "Group {")?.upperBound)
+    let end = try #require(text.range(of: "} .disabled(!store.settings.notifications.enabled)")?.lowerBound)
+    #expect(text[group..<end].contains("Also alerts when Anthropic marks a model's own weekly limit"))
+    #expect(text[end...].contains(".opacity(store.settings.notifications.enabled ? 1 : 0.45)"))
+}
