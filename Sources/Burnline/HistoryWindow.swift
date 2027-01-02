@@ -184,9 +184,8 @@ struct HistoryView: View {
     ///
     /// 🔴 **The heading is not the mode indicator — the subtitle, the caveat and
     /// the y-axis unit are.** All three change with `chartMode`, and none of
-    /// them is written here: `HistoryChartMode` owns every one, because
-    /// `Sources/Burnline` has no test target and a rule spelled inline in a
-    /// `body` is a rule nothing can hold upright. Reading a percent trend while
+    /// them is written here: `HistoryChartMode` owns every one, so tests can
+    /// check them. Reading a percent trend while
     /// believing it is the units curve is a wrong conclusion, not a cosmetic
     /// slip — the two series have opposite blind spots.
     @ViewBuilder private func burnCurves(_ model: HistoryViewModel) -> some View {
@@ -405,7 +404,6 @@ struct HistoryView: View {
         .padding(.vertical, 24)
     }
 
-    /// Symbol + word + colour. Never colour alone.
     /// When the window last read the archive. Muted while the read holds every
     /// write; amber, with a symbol, once a write has gone unread past
     /// `HistoryFreshness.grace`, which means the reload above did not land.
@@ -425,6 +423,7 @@ struct HistoryView: View {
         }
     }
 
+    /// Symbol + word + colour. Never colour alone.
     private func warning(_ text: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 5) {
             Image(systemName: symbol).font(.system(size: 10)).padding(.top, 1)

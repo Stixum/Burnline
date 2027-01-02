@@ -253,6 +253,9 @@ public struct HistoryManifest: Equatable, Sendable, Codable {
     /// that needs healing — so the absence is the signal, not a migration, and
     /// the format `version` above does not move.
     public var parserVersion: Int?
+    /// Set after a recount that missed a transcript it could not read, so it
+    /// runs once more at the next launch. See `HistoryWriter.heal(_:range:)`.
+    public var recountAgain: Bool?
 
     public init(version: Int = HistoryManifest.currentVersion, lastObservedReset: Date? = nil,
                 parserVersion: Int? = nil) {

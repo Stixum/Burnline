@@ -3,7 +3,7 @@ import Foundation
 /// All file I/O for `~/Library/Application Support/Burnline/history/`.
 ///
 /// ```
-/// manifest.json      version + lastObservedReset + parserVersion
+/// manifest.json      version, last reset seen, parser version, recount to repeat
 /// coverage.jsonl     which bucket ranges are archived
 /// tracking.json      capture observations
 /// windows.jsonl      one row per completed weekly window
@@ -368,6 +368,16 @@ public struct HistoryStore: Sendable {
         var manifest = try loadManifest()
         guard manifest.parserVersion != version else { return }
         manifest.parserVersion = version
+        manifest.recountAgain = nil
+        try saveManifest(manifest)
+    }
+
+    /// Leaves the archive unmarked, so the recount runs once more at the next
+    /// launch. After that second run it is marked as current either way.
+    func recordRecountAgain(orVersion version: Int) throws {
+        var manifest = try loadManifest()
+        guard manifest.recountAgain != true else { return try recordParserVersion(version) }
+        manifest.recountAgain = true
         try saveManifest(manifest)
     }
 

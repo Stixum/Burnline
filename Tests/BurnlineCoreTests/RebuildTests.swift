@@ -216,6 +216,29 @@ private func step(refresh: Bool, _ built: Rebuild, every: RefreshInterval = .six
     #expect(next(readingMinutesAgo: 600) == .probe)
 }
 
+/// An idle session keeps sending the same reading, with nothing to show when it
+/// was made. The refresh must not take it for a new one. The sign-in check must,
+/// or it would run every 15 minutes for as long as that session is open.
+@Test func aReadingSeenButNotProvenIsPolledForAndNeedsNoSignInCheck() {
+    let now = Date(), seen = now.timeIntervalSince1970 - 60
+    let capture = RateLimitCapture(
+        version: RateLimitCapture.currentVersion, capturedAt: seen,
+        sevenDay: .init(usedPercent: 20, resetsAt: now.timeIntervalSince1970 + 3 * 86_400), fiveHour: nil)
+    let built = Rebuild.resolve(candidates: [capture], utilization: nil, highWater: .empty, cache: ScanCache(),
+                                settings: .default, authBlock: nil, isScanning: false, now: now)
+    #expect(built.pollAnchor == nil)
+    #expect(built.snapshot.liveAge.map { $0 < 120 } == true)
+    func next(refresh: Bool) -> PollDecision.Step {
+        var settings = BurnlineSettings.default
+        settings.refreshesUsageAutomatically = refresh
+        return PollDecision.next(settings: settings, snapshot: built.snapshot, pollAnchor: built.pollAnchor,
+                                 lastPollAt: nil, consecutiveFailures: 0,
+                                 lastProbeAt: now.addingTimeInterval(-16 * 60), isBlocked: false, now: now)
+    }
+    #expect(next(refresh: true) == .poll)
+    #expect(next(refresh: false) == .nothing)
+}
+
 /// Each figure on its own can shorten the wait, and so can the setting.
 @Test func theWaitFollowsTheFigureClosestToItsLimit() {
     func due(weekly: Double? = 20, fiveHour: Double? = nil, model: Double? = nil, projected: Double? = nil,

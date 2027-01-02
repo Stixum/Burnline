@@ -201,10 +201,6 @@ public struct UsageUtilization: Sendable, Decodable {
     /// `nil` when absent, malformed, empty, or when there is no weekly reading
     /// to pair it with.
     public let surfaceBreakdown: SurfaceBreakdown?
-    /// `oauthAccount.organizationRateLimitTier`, set by `UtilizationStore` —
-    /// not by this decoder, because it lives outside this block. The one string
-    /// read from `oauthAccount`; see `UtilizationStore`.
-    public internal(set) var rateLimitTier: String?
 
     // MARK: - Decoding
 
@@ -243,7 +239,6 @@ public struct UsageUtilization: Sendable, Decodable {
             return shares.isEmpty ? nil : SurfaceBreakdown(shares: shares, resetsAt: reading.resetsAt,
                                                            fetchedAt: fetchedDate)
         }
-        rateLimitTier = nil
     }
 
     /// Every property decoded independently. Most sibling keys are `null` today

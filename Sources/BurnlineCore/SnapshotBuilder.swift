@@ -24,7 +24,6 @@ public enum SnapshotBuilder {
                              regrant: RateLimitHighWater.Regrant? = nil,
                              authBlock: AuthBlock? = nil,
                              extraUsage: UsageUtilization.ExtraUsage? = nil,
-                             planCredit: PlanCredit? = nil,
                              reportedWindowStart: UsageUtilization.ReportedWindowStart? = nil,
                              trustedProvenAt: TimeInterval? = nil,
                              fiveHourReadAt: TimeInterval? = nil,
@@ -150,7 +149,6 @@ public enum SnapshotBuilder {
             authBlock: authBlock,
             // The user's own clock, like the re-grant row: an instant they lived through.
             extraUsage: extraUsage.flatMap { Snapshot.ExtraUsageRow($0, now: now, timeZone: .current) },
-            planCredit: planCredit,
             windowStartCheck: windowStartCheck,
             surfaceShares: surfaceShares(surfaceBreakdown, in: window)
         )

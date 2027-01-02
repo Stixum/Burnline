@@ -52,9 +52,24 @@ public struct Weights: Equatable, Sendable, Codable {
         self.defaultMultiplier = defaultMultiplier
     }
 
+    // By hand, like `BurnlineSettings`: a weight missing from the file, or not
+    // a number, gets its own default and the others are kept. The list of models
+    // counts as one weight.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func lenient<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        let usual = Weights.default
+        self.init(input: lenient(.input, usual.input), cacheWrite: lenient(.cacheWrite, usual.cacheWrite),
+                  cacheRead: lenient(.cacheRead, usual.cacheRead), output: lenient(.output, usual.output),
+                  modelMultipliers: lenient(.modelMultipliers, usual.modelMultipliers),
+                  defaultMultiplier: lenient(.defaultMultiplier, usual.defaultMultiplier))
+    }
+
     /// Weights are relative, so a spread wider than this is already meaningless.
     /// The ceiling exists to keep `weight × tokens` finite: unbounded above, a
-    /// number typed into the Settings text field overflows the product to
+    /// number typed into `settings.json` overflows the product to
     /// infinity, and infinity then propagates into every downstream figure.
     public static let maximumWeight: Double = 1_000_000
 
@@ -62,8 +77,8 @@ public struct Weights: Equatable, Sendable, Codable {
     ///
     /// Zero is legitimate — it means "ignore this token class" — but a negative
     /// weight makes units run backwards, so the estimate would *fall* as tokens
-    /// are burned. Nothing in the Settings text fields prevents either extreme
-    /// being typed, and `Double.nan` survives a plain `max(0,)` untouched.
+    /// are burned. Nothing stops either extreme being typed into
+    /// `settings.json`, and `Double.nan` survives a plain `max(0,)` untouched.
     public func sanitized() -> Weights {
         func clamp(_ value: Double) -> Double {
             guard !value.isNaN else { return 0 }
@@ -84,22 +99,15 @@ public struct Weights: Equatable, Sendable, Codable {
 
     /// What a cache write kept for an hour weighs: 2 times the input price on
     /// every model (the price page named under `default`, read 2027-01-01). Not
-    /// saved: a settings file with a missing weight falls back to all defaults.
+    /// saved, since it follows `cacheWrite`.
     public var cacheWrite1h: Double { cacheWrite == Weights.default.cacheWrite ? 2 : cacheWrite }
 
     /// Whether each model's own cache-read price is in force: only while the
     /// general weight is at its default, so an edited one is never overridden.
     public var usesModelCacheReads: Bool { cacheRead == Weights.default.cacheRead }
 
-    /// The line under the "Cache read" field in Settings.
-    public var cacheReadExplanation: String {
-        usesModelCacheReads
-            ? "Newer models use their own lower cache read price. Change this number and it applies to every model."
-            : "Your number applies to every model. Set it back to \(Weights.default.cacheRead) to use each model's own price."
-    }
-
     /// Every `modelMultipliers` list `default` has ever shipped, oldest first.
-    /// Multipliers are not editable in Settings, so a stored list equal to one
+    /// Settings has no field for multipliers, so a stored list equal to one
     /// of these is a default the user never chose, and `migrated()` replaces
     /// it. ⚠️ When `default` changes, append the outgoing list here, or every
     /// existing install keeps it forever: settings.json persists the whole list.

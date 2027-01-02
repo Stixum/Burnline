@@ -77,7 +77,7 @@ public struct BurnlineSettings: Equatable, Sendable, Codable {
             (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
         }
         resetSchedule = try container.decode(ResetSchedule.self, forKey: .resetSchedule)
-        weights = try container.decode(Weights.self, forKey: .weights).migrated()
+        weights = lenient(.weights, Weights.default).migrated()
         calibrationAnchors = try container.decode([CalibrationAnchor].self, forKey: .calibrationAnchors)
         launchAtLogin = try container.decode(Bool.self, forKey: .launchAtLogin)
         targetMode = lenient(.targetMode, TargetMode.realTime)

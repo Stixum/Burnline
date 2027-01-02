@@ -199,8 +199,6 @@ public struct Snapshot: Equatable, Sendable {
     /// The extra-usage row, when extra usage is on or paused by Anthropic and
     /// its figure is under a month old. Resolved by `SnapshotBuilder`.
     public let extraUsage: ExtraUsageRow?
-    /// The plan's monthly API-credit eligibility, for the Settings line.
-    public let planCredit: PlanCredit?
 
     /// What Anthropic's own window start said about this window, when it said
     /// anything. See `WindowStartCheck`.
@@ -239,7 +237,6 @@ public struct Snapshot: Equatable, Sendable {
                 regrant: Regrant? = nil,
                 authBlock: AuthBlock? = nil,
                 extraUsage: ExtraUsageRow? = nil,
-                planCredit: PlanCredit? = nil,
                 windowStartCheck: WindowStartCheck = .notReported,
                 surfaceShares: SurfaceShares? = nil) {
         self.window = window
@@ -260,7 +257,6 @@ public struct Snapshot: Equatable, Sendable {
         self.regrant = regrant
         self.authBlock = authBlock
         self.extraUsage = extraUsage
-        self.planCredit = planCredit
         self.windowStartCheck = windowStartCheck
         self.surfaceShares = surfaceShares
     }
