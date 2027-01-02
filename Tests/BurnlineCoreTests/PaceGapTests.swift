@@ -371,7 +371,8 @@ private func resolved(weekly: (percent: Double, seen: Double, proven: Double?),
 @Test func aModelIdReadsAsAName() {
     for (id, name) in [("claude-opus-5-6", "Opus 5.6"), ("claude-fable-5-2", "Fable 5.2"),
                        ("claude-sonnet-5", "Sonnet 5"), ("claude-haiku-4-5-20251001", "Haiku 4.5"),
-                       ("claude-opus-4-20250514", "Opus 4"), ("claude-3-5-sonnet-20241022", "Sonnet 3.5")] {
+                       ("claude-opus-4-20250514", "Opus 4"), ("claude-3-5-sonnet", "Sonnet 3.5"),
+                       ("claude-3-5-haiku-20241022", "Haiku 3.5")] {
         #expect(ModelName.display(id) == name)
     }
     // Not a shape we know, so not a name we make up.
@@ -379,6 +380,19 @@ private func resolved(weekly: (percent: Double, seen: Double, proven: Double?),
                "claude-opus-5-6-fast", "us.anthropic.claude-opus-5-6", "claude-1-opus-2", "claude-5-6"] {
         #expect(ModelName.display(id) == id)
     }
+}
+
+/// Anthropic released two different models under this one name, four months
+/// apart, and only the date in the id tells them apart.
+@Test func theTwoSonnet35ReleasesAreTwoBars() {
+    let june = "claude-3-5-sonnet-20240620", october = "claude-3-5-sonnet-20241022"
+    #expect(ModelName.display(june) == "Sonnet 3.5 (Jun)")
+    #expect(ModelName.display(october) == "Sonnet 3.5 (Oct)")
+    let cells = [june, october].map {
+        HistoryRow(bucket: 0, project: "p", model: $0, counts: TokenCounts(input: 100))
+    }
+    let rows = HistoryQuery.breakdown(cells: cells, by: .model, weights: .default, limit: 10)
+    #expect(Set(rows.map(\.label)) == ["Sonnet 3.5 (Jun)", "Sonnet 3.5 (Oct)"])
 }
 
 @Test func twoIdsOfOneModelShareABarAndTheTotalIsUnchanged() {

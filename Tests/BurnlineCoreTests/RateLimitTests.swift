@@ -167,7 +167,7 @@ private func cache(_ entries: [(Date, Int)]) -> ScanCache {
 // MARK: - Atomic writes
 
 @Test func saveThenLoadRoundTripsACapture() throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -188,7 +188,7 @@ private func cache(_ entries: [(Date, Int)]) -> ScanCache {
 }
 
 @Test func saveOverwritesAnExistingCapture() throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -201,7 +201,7 @@ private func cache(_ entries: [(Date, Int)]) -> ScanCache {
 }
 
 @Test func saveRoundTripsACaptureWithNoFiveHour() throws {
-    let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+    let dir = Scratch.root
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }

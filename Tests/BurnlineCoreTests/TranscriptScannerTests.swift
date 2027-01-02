@@ -22,7 +22,7 @@ private func line(output: Int, at iso: String = recentISO,
 private struct TempDir: ~Copyable {
     let url: URL
     init() {
-        url = URL(fileURLWithPath: NSTemporaryDirectory())
+        url = Scratch.root
             .appendingPathComponent("burnline-test-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
@@ -113,7 +113,8 @@ private let scanTime = Date()
     #expect(throws: (any Error).self) { try Data(contentsOf: known) }
     cache = try scanner.scan(cache: cache, now: scanTime)
     #expect(place("known.jsonl") == before)
-    #expect(place("new.jsonl") == 0)
+    // Never read, so there is no place to keep.
+    #expect(place("new.jsonl") == nil)
     #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 500) < 1e-9)
 
     for (url, name) in [(known, "known"), (new, "new")] {
@@ -123,6 +124,54 @@ private let scanTime = Date()
     cache = try scanner.scan(cache: cache, now: scanTime)
     // 100 + 20 + 1, and 3 + 1: every line once. x 5.0 output x 1.0 sonnet
     #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 625) < 1e-9)
+}
+
+/// Both tests below change only the permissions, which leaves a file's date and
+/// size alone: the next scan has nothing but its own memory to go on.
+private func setReadable(_ readable: Bool, _ url: URL) throws {
+    try FileManager.default.setAttributes([.posixPermissions: readable ? 0o644 : 0o000],
+                                          ofItemAtPath: url.path)
+}
+
+/// A session can write its last line, fail to be read once, and never write
+/// again. That line was skipped for good, because the failed scan had already
+/// saved the file's new date and size.
+@Test func aFileThatCouldNotBeReadOnceIsReadAgainEvenIfNothingNewWasWritten() throws {
+    let dir = TempDir()
+    let file = dir.write(line(output: 100), to: "proj/a.jsonl")
+    let scanner = TranscriptScanner(rootURL: dir.url)
+    let before = try scanner.scan(cache: ScanCache(), now: scanTime)
+
+    dir.append(line(output: 20), to: "proj/a.jsonl")
+    try setReadable(false, file)
+    #expect(throws: (any Error).self) { try Data(contentsOf: file) }
+    let missed = try scanner.scan(cache: before, now: scanTime)
+    // Equal, so a file that stays unreadable does not rewrite the saved cache
+    // every minute either.
+    #expect(missed == before)
+
+    try setReadable(true, file)
+    let after = try scanner.scan(cache: missed, now: scanTime)
+    #expect(abs(after.units(from: never, to: .distantFuture, weights: .default) - 600) < 1e-9)
+}
+
+/// A file that was rewritten shorter loses its old place even when it cannot be
+/// read. Kept, that place would point into the middle of the new text.
+@Test func aRewrittenFileThatCannotBeReadStartsOverLater() throws {
+    let dir = TempDir()
+    let file = dir.write(line(output: 100) + line(output: 100), to: "proj/a.jsonl")
+    let scanner = TranscriptScanner(rootURL: dir.url)
+    var cache = try scanner.scan(cache: ScanCache(), now: scanTime)
+
+    _ = dir.write(line(output: 7), to: "proj/a.jsonl")
+    try setReadable(false, file)
+    cache = try scanner.scan(cache: cache, now: scanTime)
+
+    // Longer than the old place by the time it can be read.
+    try setReadable(true, file)
+    dir.append(line(output: 8) + line(output: 9), to: "proj/a.jsonl")
+    cache = try scanner.scan(cache: cache, now: scanTime)
+    #expect(abs(cache.units(from: never, to: .distantFuture, weights: .default) - 24 * 5) < 1e-9)
 }
 
 @Test func aTrailingPartialLineIsRereadIntact() throws {

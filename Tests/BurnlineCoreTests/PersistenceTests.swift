@@ -3,7 +3,7 @@ import Foundation
 @testable import BurnlineCore
 
 private func tempDirectory() -> URL {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory())
+    let url = Scratch.root
         .appendingPathComponent("burnline-persist-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url

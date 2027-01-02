@@ -28,7 +28,7 @@ private let text = [
 ].joined(separator: "\n") + "\n"
 
 private func file(_ contents: String) throws -> URL {
-    let folder = FileManager.default.temporaryDirectory
+    let folder = Scratch.root
         .appendingPathComponent("burnline-reader-\(UUID().uuidString)/-Users-me-app")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appendingPathComponent("s.jsonl")
@@ -136,7 +136,7 @@ private let sizes = Array(1...40) + [97, 256, 1_000, 6_000, 1 << 20]
     let reader = TranscriptReader(parser: TranscriptParser())
     #expect(reader.read(url, from: 0, after: nil, tail: .parse) == nil)
     // Not a file at all: a folder.
-    #expect(reader.read(FileManager.default.temporaryDirectory, from: 0, after: nil, tail: .parse) == nil)
+    #expect(reader.read(Scratch.root, from: 0, after: nil, tail: .parse) == nil)
 }
 
 /// A read that fails partway gives nothing, not the lines before the failure:
