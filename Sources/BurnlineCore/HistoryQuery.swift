@@ -355,8 +355,13 @@ public enum HistoryQuery {
     /// headline and the bars under it would disagree by a bucket — small,
     /// plausible, and permanent.
     public static func cells(_ cells: [HistoryRow], in window: WindowRow) -> [HistoryRow] {
-        let first = WindowLedger.firstBucketStart(atOrAfter: window.start)
-        let last = WindowLedger.lastBucketStart(before: window.end)
+        self.cells(cells, from: window.start, to: window.end)
+    }
+
+    /// The same, for the live window, which has no row yet.
+    public static func cells(_ cells: [HistoryRow], from start: Date, to end: Date) -> [HistoryRow] {
+        let first = WindowLedger.firstBucketStart(atOrAfter: start)
+        let last = WindowLedger.lastBucketStart(before: end)
         guard first <= last else { return [] }
         return cells.filter { $0.bucket >= first && $0.bucket <= last }
     }

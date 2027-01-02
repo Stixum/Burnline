@@ -93,7 +93,8 @@ public enum SnapshotBuilder {
             source = .live(capturedAt: Date(timeIntervalSince1970:
                 min(capture.capturedAt, trustedProvenAt ?? capture.capturedAt)))
         } else if let calibrated = Calibration.estimatedPercent(
-            unitsInWindow: units, anchors: settings.calibrationAnchors,
+            tokensInWindow: cache.tokens(from: window.start, to: window.end),
+            anchors: settings.calibrationAnchors,
             weights: settings.weights, now: now) {
             estimated = calibrated
             capturedPercent = nil

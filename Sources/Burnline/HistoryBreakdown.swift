@@ -12,11 +12,13 @@ import BurnlineCore
 ///
 /// The range control is not decoration. The scoreboard above prints one number
 /// per week and these bars have to add up to whichever of them is selected, or
-/// the two reconcile with nothing.
+/// the two reconcile with nothing. It opens on "This week", the one week the
+/// scoreboard has no row for.
 struct HistoryBreakdown: View {
     let rows: [HistoryQuery.BreakdownRow]
     let total: Double
-    /// Newest first — the range control's options, beside "All weeks".
+    /// Newest first — the range control's options, between "This week" and
+    /// "All weeks".
     let windows: [WindowRow]
     @Binding var dimension: HistoryQuery.Dimension
     @Binding var range: HistoryRange
@@ -48,7 +50,7 @@ struct HistoryBreakdown: View {
         VStack(alignment: .leading, spacing: 10) {
             controls
             if rows.isEmpty {
-                Text("Nothing archived for this period.")
+                Text(range.emptyText)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.textMuted)
                     .padding(.vertical, 20)
@@ -80,6 +82,7 @@ struct HistoryBreakdown: View {
             .frame(width: 168)
 
             Picker("Period", selection: $range) {
+                Text(HistoryOverlay.currentWeekLabel).tag(HistoryRange.currentWeek)
                 ForEach(windows, id: \.start) { window in
                     Text(HistoryLabels.windowRange(start: window.start, end: window.end))
                         .tag(HistoryRange.window(start: window.start))

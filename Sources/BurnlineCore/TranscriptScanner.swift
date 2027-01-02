@@ -81,11 +81,7 @@ public struct TranscriptScanner: Sendable {
             }
             for record in parsed.records {
                 let key = String(Bucket.key(for: record.timestamp))
-                let counts = TokenCounts(input: record.inputTokens,
-                                         output: record.outputTokens,
-                                         cacheWrite: record.cacheWriteTokens,
-                                         cacheRead: record.cacheReadTokens)
-                state.cells[key, default: [:]][record.model, default: .zero] += counts
+                state.cells[key, default: [:]][record.model, default: .zero] += record.counts
             }
             state.offset = newOffset
             state.lastMessage = parsed.lastMessage

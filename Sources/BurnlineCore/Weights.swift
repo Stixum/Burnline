@@ -28,6 +28,9 @@ public struct ModelMultiplier: Equatable, Sendable, Codable {
 /// as the 1.0 baseline.
 public struct Weights: Equatable, Sendable, Codable {
     public var input: Double
+    /// At its default, the price of a 5-minute cache write, and a 1-hour one
+    /// uses `cacheWrite1h`. Any other number is the user's, and applies to both
+    /// kinds as typed.
     public var cacheWrite: Double
     /// The general cache-read weight. At its default, a model with a price of
     /// its own uses that instead. Any other number is the user's, and applies
@@ -78,6 +81,11 @@ public struct Weights: Equatable, Sendable, Codable {
             defaultMultiplier: clamp(defaultMultiplier)
         )
     }
+
+    /// What a cache write kept for an hour weighs: 2 times the input price on
+    /// every model (the price page named under `default`, read 2027-01-01). Not
+    /// saved: a settings file with a missing weight falls back to all defaults.
+    public var cacheWrite1h: Double { cacheWrite == Weights.default.cacheWrite ? 2 : cacheWrite }
 
     /// Whether each model's own cache-read price is in force: only while the
     /// general weight is at its default, so an edited one is never overridden.

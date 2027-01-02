@@ -125,8 +125,9 @@ public actor HistoryWriter {
     /// straddling it. A period of a day or less leaves nothing healable.
     ///
     /// ⚠️ Deliberately tighter than `fillHorizon`. A fill that reaches past
-    /// what survives records a known gap; a heal that does so REPLACES cells
-    /// with less than they held, which is the one direction it must not err.
+    /// what survives records a known gap; a heal of an archive older than
+    /// `firstWithTodaysTotals` that does so REPLACES cells with less than they
+    /// held, which is the one direction it must not err.
     public static func healableSince(now: Date, cleanupPeriodDays: Int?) -> Date {
         let days = max((cleanupPeriodDays ?? 30) - 1, 0)
         return now.addingTimeInterval(-Double(days) * 86_400)
@@ -165,21 +166,77 @@ public actor HistoryWriter {
     /// Heals `range` from a fill of it, or refuses.
     ///
     /// 🔴 A fill does not throw when the transcript folder is missing or
-    /// unreadable: it finds no files and returns no rows, and healed from that,
-    /// every covered bucket in range became nothing. So does a TRUNCATED fill —
-    /// nothing found at or before the range start — for the start of the range,
-    /// whose transcripts are gone and whose cells are all that is left. Either
-    /// way the archive keeps what it has, unmarked, and the next launch tries
-    /// again.
+    /// unreadable: it finds no files and returns no rows. Nothing is healed
+    /// from that; the archive stays unmarked and the next launch tries again.
     ///
-    /// The cost of being this strict: someone whose Claude Code history is
-    /// younger than the heal range re-reads it each launch until the history
-    /// reaches back far enough. Losing archived weeks is not recoverable; a
-    /// background re-read is.
+    /// An archive that is REPLACED (`replacesTotals`) needs a complete read on
+    /// top. A truncated one, or one with a file that could not be read, would
+    /// turn usage whose transcripts are gone into nothing. The cost: someone
+    /// whose Claude Code history is younger than the range, or who has a file
+    /// that stays unreadable, re-reads at each launch. Losing archived weeks is
+    /// not recoverable; a background re-read is.
+    ///
+    /// One that only gets its kinds filled in needs neither. Usage the read did
+    /// not find keeps the lower price, and is not asked for again.
     public func heal(_ fill: HistoryFill.Result, range: ClosedRange<Int>) async -> HealOutcome {
-        guard fill.filesOpened > 0, !fill.truncated else { return .refused }
+        guard fill.filesOpened > 0 else { return .refused }
+        if replacesTotals(), fill.truncated || fill.filesUnread > 0 { return .refused }
         let rows = named(fill.rows, workingDirectories: fill.workingDirectories)
         return await heal(rows: rows, range: range) ? .healed : .failed
+    }
+
+    /// Whether the archive's totals and names are to be replaced, rather than
+    /// kept and given their kinds of cache write.
+    private func replacesTotals() -> Bool {
+        guard let manifest = try? store.loadManifest() else { return false }
+        return (manifest.parserVersion ?? 0) < TranscriptParser.firstWithTodaysTotals
+    }
+
+    /// Gives the archived cells of `range` their 1-hour part of the cache
+    /// writes, from a re-read. Nothing else about them changes, and no cell is
+    /// added or dropped.
+    ///
+    /// 🔴 Not the re-read's cells. Claude Code moves a transcript to another
+    /// folder when its chat enters or leaves a worktree, so the re-read has the
+    /// same usage under another project, and keeping both counted it twice;
+    /// taking the re-read's alone lost the usage whose transcript is gone. So a
+    /// cell takes the kinds read under its own name, and then, for writes the
+    /// re-read does not have under that name, what is left in its bucket and
+    /// model.
+    ///
+    /// Appended, not rewritten: the last row on a key wins, and a line that
+    /// cannot be read stays where it is.
+    private func fillKinds(from rows: [HistoryRow], in range: ClosedRange<Int>) throws {
+        struct Block: Hashable { let bucket: Int, model: String }
+        func block(_ row: HistoryRow) -> Block { Block(bucket: row.bucket, model: row.model) }
+
+        var left: [Block: Int] = [:]
+        for row in rows { left[block(row), default: 0] += row.counts.cacheWrite1h }
+        let read = Dictionary(rows.map { ($0.key, $0.counts) }) { $0 + $1 }
+
+        try store.checkReadable(range)
+        let held = try store.rows(in: Date(timeIntervalSince1970: Double(range.lowerBound))
+                                      ... Date(timeIntervalSince1970: Double(range.upperBound))).rows
+        var kinds = held.map { cell in
+            max(cell.counts.cacheWrite1h, min(cell.cacheWrite, read[cell.key]?.cacheWrite1h ?? 0))
+        }
+        for (cell, kind) in zip(held, kinds) { left[block(cell), default: 0] -= kind }
+        for (index, cell) in held.enumerated() {
+            // What an interrupted heal already gave it counts, or each retry
+            // would give it more.
+            let own = min(cell.cacheWrite, read[cell.key]?.cacheWrite1h ?? 0)
+            let missing = cell.cacheWrite - (read[cell.key]?.cacheWrite ?? 0) - (kinds[index] - own)
+            let more = min(left[block(cell)] ?? 0, missing, cell.cacheWrite - kinds[index])
+            guard more > 0 else { continue }
+            kinds[index] += more
+            left[block(cell), default: 0] -= more
+        }
+        try store.append(rows: zip(held, kinds).compactMap { cell, kind in
+            guard kind != cell.counts.cacheWrite1h else { return nil }
+            var cell = cell
+            cell.cacheWrite1h = kind
+            return cell
+        })
     }
 
     // MARK: - Project names
@@ -218,15 +275,17 @@ public actor HistoryWriter {
             .sorted { ($0.bucket, $0.project, $0.model) < ($1.bucket, $1.project, $1.model) }
     }
 
-    /// Replaces the archived cells in `range` with `rows`, freshly counted
-    /// from the transcripts, restates the totals of every window row wholly
-    /// inside it, and records the archive as current. Returns false when a
-    /// write failed, in which case nothing is recorded and the next launch
-    /// heals again.
+    /// Heals `range` with `rows`, freshly counted from the transcripts. An
+    /// archive whose totals stand gets its kinds of cache write (`fillKinds`).
+    /// In an older one the cells are replaced, and the totals of every window
+    /// row wholly inside the range restated. Either way the archive is then
+    /// recorded as current. Returns false when a write failed, in which case
+    /// nothing is recorded and the next launch heals again.
     ///
-    /// `rows` must be a complete re-read of `range`: every bucket in it closed
-    /// before the read began. Only COVERED buckets are replaced — an uncovered
-    /// one is the fill's to claim, with the coverage record that goes with it.
+    /// To replace, `rows` must be a complete re-read of `range`: every bucket in
+    /// it closed before the read began. Only COVERED buckets are replaced — an
+    /// uncovered one is the fill's to claim, with the coverage record that goes
+    /// with it.
     ///
     /// A window row straddling `range.lowerBound` is left exactly as it was:
     /// part of it cannot be re-read, and a total that is half one parser's
@@ -237,8 +296,13 @@ public actor HistoryWriter {
     /// the archive.
     func heal(rows: [HistoryRow], range: ClosedRange<Int>) async -> Bool {
         let coverage = coverage
+        let replaces = replacesTotals()
         do {
-            try store.replaceRows(in: range, where: { coverage.contains($0) }, with: rows)
+            if !replaces {
+                try fillKinds(from: rows, in: range)
+            } else {
+                try store.replaceRows(in: range, where: { coverage.contains($0) }, with: rows)
+            }
         } catch {
             return false
         }
@@ -248,7 +312,8 @@ public actor HistoryWriter {
         let from = Date(timeIntervalSince1970: Double(range.lowerBound))
         let through = Date(timeIntervalSince1970: Double(range.upperBound))
         // Not `try?` into an empty array: that would restate every row below
-        // as zero, permanently.
+        // as zero, permanently. (A file that cannot be read has already failed
+        // the write above.)
         let cells: [HistoryRow]
         do {
             cells = try store.rows(in: from...through).rows
@@ -261,10 +326,15 @@ public actor HistoryWriter {
             guard first >= range.lowerBound, last <= range.upperBound else { return row }
             var row = row
             let counts = WindowLedger.total(of: cells, from: first, through: last)
+            guard replaces else {
+                row.cacheWrite1h = min(row.cacheWrite, max(row.counts.cacheWrite1h, counts.cacheWrite1h))
+                return row
+            }
             row.input = counts.input
             row.output = counts.output
             row.cacheWrite = counts.cacheWrite
             row.cacheRead = counts.cacheRead
+            row.cacheWrite1h = counts.cacheWrite1h
             return row
         }
         if restated != windows {
@@ -288,7 +358,17 @@ public actor HistoryWriter {
 
     private func appendRowsThenCoverage(payload: HistoryArchive.Payload,
                                         filledBy: String, now: Date) {
-        let fresh = neverSmaller(payload.rows.filter { !coverage.contains($0.bucket) })
+        // 🔴 Nothing of a bucket is written before the bucket can be claimed. A
+        // chat can enter or leave a worktree while its last block settles, which
+        // moves its transcript: the next read has the block under another
+        // project, and with both rows kept it counted twice for good.
+        //
+        // Settled when the read BEGAN, not now. A launch fill, or a first scan,
+        // reads for a minute or more; a bucket that closed meanwhile was read
+        // while still filling, and claimed whole it lost the rest.
+        let read = min(now, payload.readStartedAt ?? now)
+        let settled = lastSettledBucketStart(read)
+        let fresh = neverSmaller(payload.rows.filter { $0.bucket <= settled && !coverage.contains($0.bucket) })
 
         // 🔴 Rows first, then the claim. A torn write then under-claims
         // coverage — the next fill rewrites those rows and dedupe-on-read
@@ -301,14 +381,7 @@ public actor HistoryWriter {
         }
         if !fresh.isEmpty { revision += 1 }
 
-        // Rows in an unclosed bucket are harmless — the next flush restates
-        // that bucket in full — so they are kept even when there is nothing to
-        // claim.
-        //
-        // 🔴 Clamped to when the read BEGAN, not to now. A launch fill reads
-        // for 15 to 45 seconds; a bucket that closed meanwhile was read while
-        // still filling, and claimed whole it lost the rest.
-        guard let claim = clamped(payload.span, now: min(now, payload.readStartedAt ?? now)) else { return }
+        guard let claim = clamped(payload.span, now: read) else { return }
 
         // `truncated` is carried through: a fill that could not reach the start
         // of its range still claims the FULL requested range, which is what
@@ -331,8 +404,8 @@ public actor HistoryWriter {
     /// 🔴 The last row on a key wins, so a smaller one written over a larger
     /// loses usage for good, and an uncovered bucket can hold a complete row:
     /// a withdrawal leaves its rows in place, and a transcript deleted since
-    /// cannot be read again. Two reads of the same append-only transcripts are
-    /// each at most the truth, so the larger is always the better one.
+    /// cannot be read again. Transcripts only grow, so for one project the larger
+    /// of two reads is the better one.
     ///
     /// ⚠️ Not when a superseded parser over-counted the archived row: the
     /// result can then be a row neither read produced (its larger output beside
@@ -350,6 +423,7 @@ public actor HistoryWriter {
             row.output = max(row.output, held.output)
             row.cacheWrite = max(row.cacheWrite, held.cacheWrite)
             row.cacheRead = max(row.cacheRead, held.cacheRead)
+            row.cacheWrite1h = max(row.counts.cacheWrite1h, held.counts.cacheWrite1h)
             return row == held ? nil : row
         }
     }
@@ -422,10 +496,14 @@ public actor HistoryWriter {
         return !ClockSkew.isBehind(now.timeIntervalSince1970, reset: anchor.timeIntervalSince1970)
     }
 
-    /// 🔴 A span may never extend past the last CLOSED bucket.
+    /// How long after a bucket ends its last lines may still reach the disk.
+    /// Of 465 lines timed on 2026-12-29 the slowest took 81 seconds.
+    static let settlingTime: TimeInterval = 120
+
+    /// 🔴 A span may never extend past the last SETTLED bucket: closed, and for
+    /// `settlingTime`.
     ///
-    /// The flush path clamps upstream; the fill does not — it is asked for
-    /// everything "up to now". Claim the still-filling bucket and the 60s flush
+    /// A fill is asked for everything "up to now". Claim the still-filling bucket and the 60s flush
     /// skips it forever, because `coverage.contains` is then true: up to 15
     /// minutes of usage dropped on every single launch, permanently.
     ///
@@ -437,7 +515,7 @@ public actor HistoryWriter {
     /// forbidden from clamping, so this input arrives here by design.
     private func clamped(_ span: ClosedRange<Int>?, now: Date) -> ClosedRange<Int>? {
         guard let span else { return nil }
-        let upper = min(span.upperBound, lastClosedBucketStart(now))
+        let upper = min(span.upperBound, lastSettledBucketStart(now))
         guard span.lowerBound <= upper else { return nil }
         return span.lowerBound...upper
     }
@@ -446,6 +524,10 @@ public actor HistoryWriter {
     /// clamps a nonsense clock instead of trapping on the `Double`→`Int`.
     private func lastClosedBucketStart(_ now: Date) -> Int {
         (Bucket.key(for: now) - 1) * Int(Bucket.seconds)
+    }
+
+    private func lastSettledBucketStart(_ now: Date) -> Int {
+        lastClosedBucketStart(now.addingTimeInterval(-Self.settlingTime))
     }
 
     // MARK: - Anchor

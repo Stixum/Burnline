@@ -1,28 +1,6 @@
 import Foundation
 import BurnlineCore
 
-/// Which period the breakdown covers.
-///
-/// The scoreboard and the breakdown must be pointable at the same window, or
-/// their totals reconcile with nothing — so this is one value shared by the
-/// range control, the highlighted scoreboard row, and the cells the bars are
-/// built from.
-///
-/// A window is identified by its `start` rather than by the whole `WindowRow`:
-/// a `Picker` tag has to be `Hashable`, starts are unique across the archive
-/// (windows are contiguous and non-overlapping), and a row carrying token
-/// counts is a lot of value to compare on every selection change.
-enum HistoryRange: Hashable, Sendable {
-    case allCoverage
-    case window(start: Date)
-    /// **Unresolved**: "whichever complete window is the most recent". The view
-    /// cannot name that before the archive is read, and the default has to be a
-    /// real window rather than all-coverage — a breakdown covering five weeks
-    /// answers a different question than the one the scoreboard row above it
-    /// asks. `HistoryViewModel.range` is always resolved, never this.
-    case newestWindow
-}
-
 /// One week of cumulative units, ready to draw.
 ///
 /// Structs rather than the `(label:points:)` tuples this used to carry: Swift
@@ -85,10 +63,6 @@ struct HistoryViewModel: Equatable, Sendable {
     /// header's "Read at" line reports, and what it compares with the store's
     /// revision to tell a current read from one the archive has moved past.
     let read: HistoryReadState
-    /// What `breakdown` actually covers, always resolved. The view's picker
-    /// reads its selection back from here, so "the most recent complete window"
-    /// can be the default without the view knowing which window that is.
-    let range: HistoryRange
 
     /// Forwards to the overlay rule, which is where the weeks and their ramp
     /// positions are decided. Kept as a name here because it reads better at
@@ -184,9 +158,12 @@ actor HistoryLoader {
                                          currentEnd: currentWindow.end,
                                          windows: scoreboard.map(\.window))
 
-        let resolved = resolve(range, windows: scoreboard.map(\.window))
         let breakdown = HistoryQuery.breakdown(
-            cells: cells(for: resolved, in: archive), by: dimension,
+            // 🔴 Sliced by the query's own bucket-ownership rule, so these bars
+            // sum to the units that window's row, or curve, shows.
+            cells: range.cells(archive.cells, windows: archive.windows,
+                               currentStart: currentWindow.start, currentEnd: currentWindow.end),
+            by: dimension,
             weights: weights,
             // Ten plus a folded tail. The real archive has 18 projects and the
             // last thirteen are unreadable slivers.
@@ -201,8 +178,7 @@ actor HistoryLoader {
                 .map { Date(timeIntervalSince1970: Double($0.lowerBound)) },
             hasGaps: hasGaps(archive.coverage),
             skippedLines: archive.skipped,
-            read: HistoryReadState(readAt: archive.loadedAt, revision: archive.revision),
-            range: resolved
+            read: HistoryReadState(readAt: archive.loadedAt, revision: archive.revision)
         )
     }
 
@@ -254,36 +230,6 @@ actor HistoryLoader {
             return HistoryPercentCurve(label: slot.label, rampIndex: slot.rampIndex,
                                        series: series)
         }
-    }
-
-    // MARK: - Range
-
-    private func resolve(_ range: HistoryRange, windows: [WindowRow]) -> HistoryRange {
-        switch range {
-        case .allCoverage:
-            return .allCoverage
-        case .window(let start):
-            // A selection that no longer names a real window — the archive was
-            // rebuilt, or a row aged in — falls back rather than showing an
-            // empty breakdown under a live-looking picker.
-            return windows.contains { $0.start == start } ? .window(start: start)
-                                                          : newest(of: windows)
-        case .newestWindow:
-            return newest(of: windows)
-        }
-    }
-
-    private func newest(of windows: [WindowRow]) -> HistoryRange {
-        windows.first.map { .window(start: $0.start) } ?? .allCoverage
-    }
-
-    private func cells(for range: HistoryRange, in archive: Archive) -> [HistoryRow] {
-        guard case .window(let start) = range,
-              let window = archive.windows.first(where: { $0.start == start })
-        else { return archive.cells }
-        // 🔴 Sliced by the query's own bucket-ownership rule, so these bars sum
-        // to exactly the units that window's scoreboard row prints.
-        return HistoryQuery.cells(archive.cells, in: window)
     }
 
     // MARK: - Coverage

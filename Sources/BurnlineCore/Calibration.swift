@@ -12,6 +12,9 @@ public struct CalibrationAnchor: Equatable, Sendable, Codable, Identifiable {
     /// The window's raw tokens by model, the facts `unitsInWindow` was weighted
     /// from. Nil on anchors written by 1.6.3 and earlier, which keep their stored figure.
     public var tokensInWindow: [String: TokenCounts]?
+    /// True when those tokens were counted with the two kinds of cache write
+    /// apart (parser version 4). Nil on every earlier anchor.
+    public var hasCacheWriteKinds: Bool?
 
     public init(id: UUID = UUID(), timestamp: Date, observedPercent: Double, unitsInWindow: Double) {
         self.id = id
@@ -25,6 +28,7 @@ public struct CalibrationAnchor: Equatable, Sendable, Codable, Identifiable {
         self.init(timestamp: timestamp, observedPercent: observedPercent,
                   unitsInWindow: Self.units(of: tokensInWindow, under: weights))
         self.tokensInWindow = tokensInWindow
+        self.hasCacheWriteKinds = true
     }
 
     /// The anchor's units under `weights`.
@@ -32,7 +36,7 @@ public struct CalibrationAnchor: Equatable, Sendable, Codable, Identifiable {
         tokensInWindow.map { Self.units(of: $0, under: weights) } ?? unitsInWindow
     }
 
-    private static func units(of tokens: [String: TokenCounts], under weights: Weights) -> Double {
+    static func units(of tokens: [String: TokenCounts], under weights: Weights) -> Double {
         tokens.reduce(0) { $0 + ConsumptionModel.units(for: $1.value, model: $1.key, weights: weights) }
     }
 }
@@ -98,15 +102,26 @@ public enum Calibration {
         return unitsInWindow / perPercent
     }
 
-    /// The estimate with every anchor re-weighted under `weights`, the same
-    /// weights `unitsInWindow` was computed under. Without this a weight edit
-    /// divided units under the new weights by anchors under the old ones.
-    public static func estimatedPercent(unitsInWindow: Double,
+    /// The estimate with the window and every anchor weighed under `weights`.
+    /// Without this a weight edit divided units under the new weights by
+    /// anchors under the old ones.
+    ///
+    /// An anchor counted before the two kinds of cache write were read apart
+    /// holds the 5-minute price for good. While one is in the fit, every side
+    /// is weighed that way: against this week at the full price the estimate
+    /// would jump by about a tenth, and no usage would be behind it.
+    public static func estimatedPercent(tokensInWindow: [String: TokenCounts],
                                         anchors: [CalibrationAnchor],
                                         weights: Weights,
                                         now: Date) -> Double? {
+        let hasKinds = validAnchors(anchors, now: now).allSatisfy { $0.hasCacheWriteKinds == true }
+        func comparable(_ tokens: [String: TokenCounts]) -> [String: TokenCounts] {
+            hasKinds ? tokens : tokens.mapValues(\.withoutCacheWriteKinds)
+        }
+        let unitsInWindow = CalibrationAnchor.units(of: comparable(tokensInWindow), under: weights)
         let reweighted = anchors.map { anchor in
             var anchor = anchor
+            anchor.tokensInWindow = anchor.tokensInWindow.map(comparable)
             anchor.unitsInWindow = anchor.units(under: weights)
             return anchor
         }

@@ -162,8 +162,8 @@ struct HistoryScoreboard: View {
             }
         }
         // ⚠️ Two lines, not one. The re-grant note grew " at 99%" (2026-11-26),
-        // and on the newest week, the row selected by default with "In
-        // breakdown" beside it, one line cut it to "Re-granted day 5 at 99%,
+        // and on a selected week, with "In breakdown" beside it, one line cut it
+        // to "Re-granted day 5 at 99%,
         // open…": the half that says what the new allowance opened at was the
         // half lost. A second line costs that one row ~13pt.
         .lineLimit(2)

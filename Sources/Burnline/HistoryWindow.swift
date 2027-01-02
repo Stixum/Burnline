@@ -43,9 +43,7 @@ struct HistoryView: View {
     @State private var loader = HistoryLoader(directory: Directory.url)
     @State private var model: HistoryViewModel?
     @State private var dimension: HistoryQuery.Dimension = .project
-    /// Unresolved until the archive is read — the loader turns it into the most
-    /// recent complete window, and `model.range` is what the picker displays.
-    @State private var range: HistoryRange = .newestWindow
+    @State private var range = HistoryRange.initial
 
     /// Which series the chart area is drawing.
     ///
@@ -273,16 +271,10 @@ struct HistoryView: View {
         .frame(width: 150)
     }
 
-    /// The selection to display, which is not always the one that is loaded.
-    ///
-    /// Only the *unresolved* default defers to the model — that is how "the most
-    /// recent complete window" can be the initial selection without this view
-    /// knowing which window that is, and without a resolution write-back that
-    /// would cost a second load on every open. Once the user has picked
-    /// something, their choice shows immediately rather than snapping back to
-    /// the old value for as long as the reload takes.
+    /// The selection to display: the picked one at once, not after the reload,
+    /// and the one the bars fall back to when the picked week is gone.
     private func selection(_ model: HistoryViewModel) -> HistoryRange {
-        range == .newestWindow ? model.range : range
+        range.resolved(in: model.scoreboard.map(\.window))
     }
 
     private func rangeBinding(_ model: HistoryViewModel) -> Binding<HistoryRange> {

@@ -11,6 +11,9 @@ public struct HistoryRow: Equatable, Sendable, Codable {
     public var output: Int
     public var cacheWrite: Int
     public var cacheRead: Int
+    /// See `TokenCounts.cacheWrite1h`. Nil on a row counted before parser
+    /// version 4, which is how an older week keeps saying it was never split.
+    public var cacheWrite1h: Int?
 
     public init(bucket: Int, project: String, model: String, counts: TokenCounts) {
         self.bucket = bucket
@@ -20,10 +23,12 @@ public struct HistoryRow: Equatable, Sendable, Codable {
         self.output = counts.output
         self.cacheWrite = counts.cacheWrite
         self.cacheRead = counts.cacheRead
+        self.cacheWrite1h = counts.cacheWrite1h
     }
 
     public var counts: TokenCounts {
-        TokenCounts(input: input, output: output, cacheWrite: cacheWrite, cacheRead: cacheRead)
+        TokenCounts(input: input, output: output, cacheWrite: cacheWrite, cacheRead: cacheRead,
+                    cacheWrite1h: cacheWrite1h ?? 0)
     }
 
     /// The dedupe identity. Deliberately has NO file component: rows are summed
@@ -61,6 +66,8 @@ public struct WindowRow: Equatable, Sendable, Codable {
     public var output: Int
     public var cacheWrite: Int
     public var cacheRead: Int
+    /// See `HistoryRow.cacheWrite1h`.
+    public var cacheWrite1h: Int?
     /// Anthropic's own figure, or nil. Never an estimate, never a calibration.
     public var finalPercent: Double?
     public var finalPercentAt: Date?
@@ -140,6 +147,7 @@ public struct WindowRow: Equatable, Sendable, Codable {
         self.output = counts.output
         self.cacheWrite = counts.cacheWrite
         self.cacheRead = counts.cacheRead
+        self.cacheWrite1h = counts.cacheWrite1h
         self.finalPercent = finalPercent
         self.finalPercentAt = finalPercentAt
         self.finalPercentSource = finalPercentSource
@@ -149,7 +157,8 @@ public struct WindowRow: Equatable, Sendable, Codable {
     }
 
     public var counts: TokenCounts {
-        TokenCounts(input: input, output: output, cacheWrite: cacheWrite, cacheRead: cacheRead)
+        TokenCounts(input: input, output: output, cacheWrite: cacheWrite, cacheRead: cacheRead,
+                    cacheWrite1h: cacheWrite1h ?? 0)
     }
 }
 
