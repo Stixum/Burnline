@@ -129,7 +129,7 @@ struct SettingsView: View {
             if store.snapshot.isScheduleAutomatic {
                 HStack(alignment: .top, spacing: 6) {
                     Circle().fill(Theme.success).frame(width: 5, height: 5).padding(.top, 5)
-                    Text("Read automatically from Claude Code, resetting \(automaticResetDescription).")
+                    Text("Resets \(automaticResetDescription), as reported by Claude Code.")
                         .font(.system(size: 11)).foregroundStyle(Theme.success)
                         .fixedSize(horizontal: false, vertical: true)
                 }
